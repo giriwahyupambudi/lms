@@ -10207,10 +10207,70 @@ PESAN / INSTRUKSI BARU DARI GURU:
       }
     }
 
+    // Ekstrak URL tugas asli dari baris logTugas (kebal terhadap baris kolom bergeser di Google Sheets!)
+    function extractFileUrlFromLogRow(t) {
+      if (!t || typeof t !== 'object') return "";
+      const extractHttp = (val) => {
+        if (val === null || val === undefined) return "";
+        const s = val.toString().trim();
+        if (!s) return "";
+        const m = s.match(/(https?:\/\/[^\s"'<>]+)/i);
+        return m ? m[1].trim() : "";
+      };
+
+      // 1. Cek kolom tautan standar terlebih dahulu (HANYA terima jika benar-benar URL http/https)
+      const primaryKeys = ['link_tugas', 'linktugas', 'file', 'fileurl', 'url', 'link', 'drive', 'tugas'];
+      for (let k of primaryKeys) {
+        let v = getVal(t, [k]);
+        let u = extractHttp(v);
+        if (u) return u;
+      }
+
+      // 2. Fallback cerdas: Pindai seluruh kolom baris (menangani baris bergeser di mana link Drive masuk ke kolom waktu/nama_asli)
+      let anyHttp = "";
+      for (let key of Object.keys(t)) {
+        let u = extractHttp(t[key]);
+        if (!u) continue;
+        if (u.includes("drive.google.com") || u.includes("docs.google.com") || u.includes("googleusercontent.com")) {
+          return u;
+        }
+        if (!anyHttp) anyHttp = u;
+      }
+      return anyHttp;
+    }
+
+    // Ekstrak timestamp upload asli (abaikan kolom waktu jika isinya ternyata link URL akibat baris bergeser)
+    function extractWaktuFromLogRow(t) {
+      if (!t || typeof t !== 'object') return "";
+      const candidates = [
+        getVal(t, ['waktu']),
+        getVal(t, ['timestamp']),
+        getVal(t, ['tanggal']),
+        getVal(t, ['nama_asli', 'namaasli']),
+        getVal(t, ['ukuran_file', 'ukuranfile'])
+      ];
+      for (let c of candidates) {
+        if (!c) continue;
+        let s = c.toString().trim();
+        if (!s || /^https?:\/\//i.test(s)) continue;
+        let parsed = parseDateTimestamp(s);
+        if (parsed && parsed > 0) return s;
+      }
+      return "";
+    }
+
     // Pengunduh Berkas Google Drive 3-Lapis (Prioritaskan File Asli Utuh Semua Halaman & XML DOCX!)
     let _backendDriveProxyAvailable = true;
     async function fetchDriveFileArrayBuffer(fileUrl) {
-      if (!fileUrl) return null;
+      window._lastDriveFetchError = "";
+      if (!fileUrl) {
+        window._lastDriveFetchError = "URL kosong";
+        return null;
+      }
+      if (!/^https?:\/\//i.test(fileUrl.trim())) {
+        window._lastDriveFetchError = `Bukan URL valid ("${fileUrl.toString().substring(0, 30)}")`;
+        return null;
+      }
       const fileMatch = fileUrl.match(/[-\w]{25,}/);
       const fId = fileMatch ? fileMatch[0] : "";
       const isDriveUrl = fileUrl.includes("drive.google.com") || fileUrl.includes("docs.google.com") || fileUrl.includes("googleusercontent.com");
@@ -10240,12 +10300,17 @@ PESAN / INSTRUKSI BARU DARI GURU:
                 sourceMode: "full_proxy",
                 isThumbnailFallback: false
               };
-            } else if (j && j.message && j.message.toLowerCase().includes("aksi tidak dikenali")) {
-              // Apps Script belum di-deploy ulang dengan action getDriveFileBase64 -> hentikan percobaan proxy untuk sesi ini
-              _backendDriveProxyAvailable = false;
+            } else if (j && j.message) {
+              window._lastDriveFetchError = `Proxy: ${j.message.substring(0, 80)}`;
+              if (j.message.toLowerCase().includes("aksi tidak dikenali")) {
+                _backendDriveProxyAvailable = false;
+              }
             }
+          } else {
+            window._lastDriveFetchError = `Proxy HTTP ${proxyRes.status}`;
           }
         } catch (proxyErr) {
+          window._lastDriveFetchError = `Proxy: ${proxyErr.message}`;
           console.warn("Backend Drive proxy fallback:", proxyErr);
         }
       }
@@ -11443,13 +11508,20 @@ Kembalikan HANYA objek JSON valid sesuai skema.`;
         const latestMap = new Map();
         allMatchingTugas.forEach((t, idx) => {
           let uKey = norm(getVal(t, ['username', 'nisn'])) || norm(getVal(t, ['nama', 'namalengkap', 'namasiswa']));
-          let mKey = norm(getVal(t, ['id_materi', 'idmateri', 'materi', 'judul', 'tugas'])) || selMNorm || 'all';
+          // Jika materi tunggal sudah dipilih di dropdown, cukup deduplikasi per siswa (kebal beda kolom id_materi akibat baris bergeser!)
+          let mKey = selMNorm || norm(getVal(t, ['materi', 'judul', 'tugas', 'id_materi', 'idmateri'])) || 'all';
           let mapKey = `${uKey}__${mKey}`;
-          let ts = parseDateTimestamp(getVal(t, ['waktu', 'timestamp', 'tanggal'])) || 0;
+          let wStr = extractWaktuFromLogRow(t);
+          let ts = wStr ? (parseDateTimestamp(wStr) || 0) : 0;
+          let rowOrd = parseInt(t.rowNumber, 10) || idx;
+          let hasValidUrl = !!extractFileUrlFromLogRow(t);
           let existing = latestMap.get(mapKey);
-          if (!existing || ts > existing.ts || (ts === existing.ts && idx > existing.idx)) {
+          const isNewer = !existing ||
+            (hasValidUrl && !existing.hasValidUrl) ||
+            (hasValidUrl === existing.hasValidUrl && (ts > existing.ts || (ts === existing.ts && rowOrd > existing.rowOrd)));
+          if (isNewer) {
             if (existing) skippedDuplicateUploadsCount++;
-            latestMap.set(mapKey, { task: t, ts, idx });
+            latestMap.set(mapKey, { task: t, ts, rowOrd, hasValidUrl });
           } else {
             skippedDuplicateUploadsCount++;
           }
@@ -11516,8 +11588,8 @@ Kembalikan HANYA objek JSON valid sesuai skema.`;
 
       // Urutkan kronologis sesuai waktu upload (Paling awal = Urutan #1)
       listTugas.sort((a, b) => {
-        let timeA = parseDateTimestamp(getVal(a, ['waktu', 'timestamp', 'tanggal']));
-        let timeB = parseDateTimestamp(getVal(b, ['waktu', 'timestamp', 'tanggal']));
+        let timeA = parseDateTimestamp(extractWaktuFromLogRow(a)) || (parseInt(a.rowNumber, 10) || 0);
+        let timeB = parseDateTimestamp(extractWaktuFromLogRow(b)) || (parseInt(b.rowNumber, 10) || 0);
         return timeA - timeB;
       });
 
@@ -11537,7 +11609,7 @@ Kembalikan HANYA objek JSON valid sesuai skema.`;
       for (let i = 0; i < listTugas.length; i++) {
         let t = listTugas[i];
         let namaSiswa = getVal(t, ['nama', 'namalengkap', 'namasiswa']) || "Siswa";
-        let fileUrl = getVal(t, ['link_tugas', 'linktugas', 'file', 'fileurl', 'url', 'link', 'drive', 'tugas']) || "";
+        let fileUrl = extractFileUrlFromLogRow(t);
         let usernameSiswa = getVal(t, ['username', 'nisn']) || "";
         let tKelas = getVal(t, ['kelas', 'tingkat', 'rombel']);
 
@@ -11561,7 +11633,7 @@ Kembalikan HANYA objek JSON valid sesuai skema.`;
         let idMateriVal = parentMat ? (getVal(parentMat, ['idmateri', 'id_materi', 'materiid']) || tMid || selMateri) : (tMid || selMateri || "1");
         let judulMateriVal = parentMat ? (getVal(parentMat, ['judul', 'materi']) || tJudul || selMateri) : (tJudul || selMateri || "Tugas");
         let isoTimestamp = new Date().toISOString();
-        let tWaktuSubmit = getVal(t, ['waktu', 'timestamp', 'tanggal']) || isoTimestamp;
+        let tWaktuSubmit = extractWaktuFromLogRow(t) || isoTimestamp;
         let tDurasi = getVal(t, ['durasi', 'waktuaktif']) || "-";
 
         logEl.innerText += `[Ekstrak ${i+1}/${listTugas.length}] ${namaSiswa}... `;
@@ -11631,12 +11703,12 @@ Kembalikan HANYA objek JSON valid sesuai skema.`;
 
         const charLen = docxDetails && docxDetails.fullText ? docxDetails.fullText.trim().length : 0;
         const statusDesc = !fileUrl
-          ? "⚠️ Tanpa link"
+          ? "⚠️ Tanpa link URL valid"
           : (fileDownloaded
               ? (isThumbnailFallback
                   ? "⚠️ Pratinjau Hal. 1 (backend proxy belum aktif)"
                   : `✅ Utuh (${charLen > 0 ? charLen + " kar" : ""}${charLen > 0 && attachments.length > 0 ? " + " : ""}${attachments.length > 0 ? attachments.length + " lampiran visual" : ""})`)
-              : "⚠️ Gagal unduh");
+              : `⚠️ Gagal unduh${window._lastDriveFetchError ? ` (${window._lastDriveFetchError})` : ''}`);
         logEl.innerText += `${statusDesc}\n`;
         logEl.scrollTop = logEl.scrollHeight;
 
