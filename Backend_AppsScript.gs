@@ -1194,6 +1194,92 @@ function doPost(e) {
         message: "Ujian Akhir berhasil dibuat dengan " + newSoalRows.length + " soal." 
       })).setMimeType(ContentService.MimeType.JSON);
     }
+
+    // ========================================================
+    // ACTION: PROXY UNDUH FILE GOOGLE DRIVE UTUH (BASE64) UNTUK KOREKSI AI
+    // Menghindari CORS browser & thumbnail halaman 1 lh3.googleusercontent.com
+    // ========================================================
+    if (action === "getDriveFileBase64") {
+      var targetFileId = (postData.fileId || "").toString().trim();
+      if (!targetFileId && postData.fileUrl) {
+        var idMatch = postData.fileUrl.toString().match(/[-\w]{25,}/);
+        if (idMatch) targetFileId = idMatch[0];
+      }
+      if (!targetFileId) {
+        throw new Error("Parameter fileId/fileUrl tidak valid.");
+      }
+
+      var driveFile = DriveApp.getFileById(targetFileId);
+      var origMime = driveFile.getMimeType();
+      var fileName = driveFile.getName() || "dokumen";
+      var fileBlob = null;
+      var resolvedMime = origMime;
+
+      // Tangani Google Docs / Slides / Sheets native agar diekspor utuh ke DOCX/PDF
+      if (origMime === MimeType.GOOGLE_DOCS || origMime === "application/vnd.google-apps.document") {
+        try {
+          var exportDocxUrl = "https://docs.google.com/document/d/" + targetFileId + "/export?format=docx";
+          var exportRes = UrlFetchApp.fetch(exportDocxUrl, {
+            headers: { Authorization: "Bearer " + ScriptApp.getOAuthToken() },
+            muteHttpExceptions: true
+          });
+          if (exportRes.getResponseCode() === 200) {
+            fileBlob = exportRes.getBlob();
+            resolvedMime = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+            if (!/\.docx$/i.test(fileName)) fileName += ".docx";
+          }
+        } catch (expErr) {
+          Logger.log("Export Google Docs to DOCX fallback: " + expErr.toString());
+        }
+        if (!fileBlob) {
+          fileBlob = driveFile.getAs(MimeType.PDF);
+          resolvedMime = "application/pdf";
+          if (!/\.pdf$/i.test(fileName)) fileName += ".pdf";
+        }
+      } else if (
+        origMime === MimeType.GOOGLE_SLIDES ||
+        origMime === MimeType.GOOGLE_SHEETS ||
+        origMime === "application/vnd.google-apps.presentation" ||
+        origMime === "application/vnd.google-apps.spreadsheet"
+      ) {
+        fileBlob = driveFile.getAs(MimeType.PDF);
+        resolvedMime = "application/pdf";
+        if (!/\.pdf$/i.test(fileName)) fileName += ".pdf";
+      } else {
+        fileBlob = driveFile.getBlob();
+        resolvedMime = fileBlob.getContentType() || origMime || "application/octet-stream";
+      }
+
+      var rawBytes = fileBlob.getBytes();
+      var maxAllowedBytes = 15 * 1024 * 1024; // Batas aman 15 MB untuk Apps Script
+      if (rawBytes.length > maxAllowedBytes) {
+        throw new Error("Ukuran file terlalu besar (" + (rawBytes.length / (1024 * 1024)).toFixed(2) + " MB). Maksimal 15 MB.");
+      }
+
+      // Ekstrak metadata pembuat asli jika dokumen Word (.docx)
+      var docxMeta = null;
+      if (
+        /\.docx$/i.test(fileName) ||
+        resolvedMime.indexOf("wordprocessingml") !== -1 ||
+        origMime === MimeType.GOOGLE_DOCS
+      ) {
+        try {
+          docxMeta = extractMetadataFromDocxFileId(targetFileId);
+        } catch (metaErr) {
+          docxMeta = null;
+        }
+      }
+
+      return ContentService.createTextOutput(JSON.stringify({
+        status: "success",
+        fileId: targetFileId,
+        name: fileName,
+        mimeType: resolvedMime,
+        size: rawBytes.length,
+        base64: Utilities.base64Encode(rawBytes),
+        docxMeta: docxMeta
+      })).setMimeType(ContentService.MimeType.JSON);
+    }
  
     throw new Error("Aksi tidak dikenali: " + action);
 
@@ -1309,7 +1395,7 @@ function extractMetadataFromDocxFileId(fileId) {
     // 1. Ambil Blob DOCX (jika file berupa Google Docs native, export dulu sebagai DOCX via OAuth Apps Script)
     if (mime === MimeType.GOOGLE_DOCS || mime === "application/vnd.google-apps.document") {
       try {
-        var exportUrl = "https://docs.google.com/documents/d/" + fileId + "/export?format=docx";
+        var exportUrl = "https://docs.google.com/document/d/" + fileId + "/export?format=docx";
         var res = UrlFetchApp.fetch(exportUrl, {
           headers: { Authorization: "Bearer " + ScriptApp.getOAuthToken() },
           muteHttpExceptions: true
