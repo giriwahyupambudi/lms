@@ -370,16 +370,17 @@
               <p style="font-size:0.75rem; color:var(--text-muted); margin-top:6px;">Batas ukuran file tugas yang dikirim siswa (dalam Megabyte).</p>
             </div>
 
-            <div class="form-group" style="max-width: 560px; margin-top: 24px; background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; padding:16px;">
+            <div class="form-group" style="max-width: 620px; margin-top: 24px; background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; padding:16px;">
               <label style="font-weight:600; color:var(--primary); display:flex; align-items:center; gap:6px;">
                 <i data-lucide="sparkles"></i> Google Gemini API Key (Koreksi AI — Mendukung Multi-Key)
               </label>
-              <div style="display:flex; gap:10px; margin-top:6px;">
-                <input type="password" id="settingGeminiApiKey" class="form-control" placeholder="Masukkan 1 atau beberapa API Key (pisahkan dengan koma)..." style="flex:1;">
+              <div style="display:flex; gap:8px; margin-top:6px; flex-wrap:wrap;">
+                <input type="password" id="settingGeminiApiKey" class="form-control" placeholder="Masukkan 1 atau beberapa API Key (pisahkan dengan koma)..." style="flex:1; min-width:220px;">
+                <button type="button" id="btnToggleSettingApiKey" class="btn" onclick="toggleShowSettingApiKey()" title="Tampilkan / Sembunyikan API Key" style="background:#fff; border:1px solid #cbd5e1; color:#334155; padding:8px 12px; font-weight:600; display:inline-flex; align-items:center; gap:5px;">👁️ Lihat</button>
                 <button class="btn btn-primary" onclick="saveSettingGeminiApiKey()"><i data-lucide="save"></i> Simpan ke Server</button>
               </div>
               <p style="font-size:0.75rem; color:var(--text-muted); margin-top:6px;">
-                Tersimpan permanen di database Google Sheets (sheet <b>pengaturan</b>). Anda dapat memasukkan lebih dari 1 API Key dipisahkan koma (<code>key1, key2</code>) agar sistem otomatis berpindah key jika kuota harian habis.
+                Tersimpan permanen di database Google Sheets (sheet <b>pengaturan</b>). Klik <b>👁️ Lihat</b> untuk melihat key lama, lalu tambahkan koma dan key baru (<code>key1, key2</code>) agar sistem otomatis berpindah key jika kuota harian habis.
               </p>
             </div>
           </div>
@@ -9731,6 +9732,19 @@ PESAN / INSTRUKSI BARU DARI GURU:
       const inp = document.getElementById('geminiApiKeyInput');
       if (!inp) return;
       inp.type = (inp.type === 'password') ? 'text' : 'password';
+    }
+
+    function toggleShowSettingApiKey() {
+      const inp = document.getElementById('settingGeminiApiKey');
+      const btn = document.getElementById('btnToggleSettingApiKey');
+      if (!inp) return;
+      if (inp.type === 'password') {
+        inp.type = 'text';
+        if (btn) btn.innerText = '🙈 Sembunyikan';
+      } else {
+        inp.type = 'password';
+        if (btn) btn.innerText = '👁️ Lihat';
+      }
     }
 
     async function parseDocxFormattingDetails(arrayBuffer) {
