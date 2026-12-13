@@ -8238,13 +8238,16 @@
   </script>
 
 <!-- MODAL KOREKSI AI MASSAL (DENGAN DISKUSI INTERAKTIF, RUBRIK PER-SOAL & PLAGIASI HIBRIDA) -->
-<div id="modalKoreksiAI" class="modal" style="display:none; position:fixed; top:0; left:0; right:0; bottom:0; background:rgba(15,23,42,0.6); backdrop-filter:blur(4px); z-index:9999; align-items:center; justify-content:center; padding:16px;">
-  <div class="modal-content" style="background:#fff; border-radius:16px; width:100%; max-width:880px; max-height:92vh; overflow-y:auto; padding:24px; box-shadow:0 25px 50px -12px rgba(0,0,0,0.25);">
-    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; border-bottom:1px solid var(--border-color); padding-bottom:12px;">
-      <h2 style="font-size:1.2rem; font-weight:700; margin:0; display:flex; align-items:center; gap:8px; color:var(--primary);">
+<div id="modalKoreksiAI" class="modal" style="display:none; position:fixed; top:0; left:0; right:0; bottom:0; background:rgba(15,23,42,0.65); backdrop-filter:blur(4px); z-index:9999; align-items:center; justify-content:center; padding:12px;">
+  <div id="modalKoreksiAIContent" class="modal-content" style="background:#fff; border-radius:16px; width:96vw; max-width:1280px; height:94vh; max-height:94vh; overflow-y:auto; padding:24px 28px; box-shadow:0 25px 50px -12px rgba(0,0,0,0.28); transition:all 0.2s ease;">
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px; border-bottom:1px solid var(--border-color); padding-bottom:12px;">
+      <h2 style="font-size:1.25rem; font-weight:700; margin:0; display:flex; align-items:center; gap:8px; color:var(--primary);">
         <i data-lucide="sparkles"></i> Koreksi AI Cerdas (Rubrik, Per-Soal & Plagiasi Hibrida)
       </h2>
-      <button class="icon-btn" onclick="closeModalKoreksiAI()"><i data-lucide="x"></i></button>
+      <div style="display:flex; align-items:center; gap:6px;">
+        <button type="button" id="btnToggleFsModalAI" class="icon-btn" onclick="toggleFullscreenModalAI()" title="Perbesar / Layar Penuh" style="font-size:0.85rem; padding:6px 10px; border:1px solid #cbd5e1; border-radius:8px; background:#f8fafc; color:#334155; display:inline-flex; align-items:center; gap:4px; font-weight:600; cursor:pointer;">⛶ Layar Penuh</button>
+        <button class="icon-btn" onclick="closeModalKoreksiAI()"><i data-lucide="x"></i></button>
+      </div>
     </div>
 
     <!-- Pilihan Kelas, Materi, Model AI, & Mode Koreksi di Atas Modal -->
@@ -8384,7 +8387,7 @@
       </div>
 
       <!-- Chat History Container -->
-      <div id="aiChatHistoryBox" style="background:#f8fafc; border:1px solid #cbd5e1; border-radius:12px; padding:14px; height:220px; overflow-y:auto; margin-bottom:12px; display:flex; flex-direction:column; gap:10px;">
+      <div id="aiChatHistoryBox" style="background:#f8fafc; border:1px solid #cbd5e1; border-radius:12px; padding:14px; height:280px; overflow-y:auto; margin-bottom:12px; display:flex; flex-direction:column; gap:10px;">
       </div>
 
       <!-- Input Chat -->
@@ -8453,7 +8456,7 @@
         </div>
         <div id="koreksiAiStatsBar" style="display:none; padding:8px 16px; background:#f8fafc; border-bottom:1px solid #e2e8f0; font-size:0.76rem; color:#334155; flex-wrap:wrap; gap:12px; align-items:center;"></div>
         <div id="koreksiAiFilterBar" style="display:none; padding:7px 16px; background:#fff; border-bottom:1px solid #e2e8f0; gap:6px; flex-wrap:wrap; align-items:center;"></div>
-        <div style="max-height:340px; overflow-y:auto;">
+        <div style="max-height:48vh; min-height:240px; overflow-y:auto;">
           <table style="width:100%; border-collapse:collapse; font-size:0.8rem; text-align:left;">
             <thead>
               <tr style="background:#f8fafc; color:#475569; position:sticky; top:0; z-index:2; border-bottom:1px solid #e2e8f0;">
@@ -9593,6 +9596,33 @@ PESAN / INSTRUKSI BARU DARI GURU:
       checkAndShowCheckpointBanner();
       modal.style.display = 'flex';
       lucide.createIcons();
+    }
+
+    function toggleFullscreenModalAI() {
+      const modal = document.getElementById('modalKoreksiAI');
+      const content = document.getElementById('modalKoreksiAIContent');
+      const btn = document.getElementById('btnToggleFsModalAI');
+      if (!modal || !content) return;
+      const isFs = content.dataset.fs === '1';
+      if (isFs) {
+        content.dataset.fs = '0';
+        modal.style.padding = '12px';
+        content.style.width = '96vw';
+        content.style.maxWidth = '1280px';
+        content.style.height = '94vh';
+        content.style.maxHeight = '94vh';
+        content.style.borderRadius = '16px';
+        if (btn) btn.innerText = '⛶ Layar Penuh';
+      } else {
+        content.dataset.fs = '1';
+        modal.style.padding = '0';
+        content.style.width = '100vw';
+        content.style.maxWidth = '100vw';
+        content.style.height = '100vh';
+        content.style.maxHeight = '100vh';
+        content.style.borderRadius = '0';
+        if (btn) btn.innerText = '🗗 Ukuran Normal';
+      }
     }
 
     function onModalKelasKoreksiAIChanged() {
