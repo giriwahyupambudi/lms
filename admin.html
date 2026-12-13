@@ -370,16 +370,16 @@
               <p style="font-size:0.75rem; color:var(--text-muted); margin-top:6px;">Batas ukuran file tugas yang dikirim siswa (dalam Megabyte).</p>
             </div>
 
-            <div class="form-group" style="max-width: 500px; margin-top: 24px; background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; padding:16px;">
+            <div class="form-group" style="max-width: 560px; margin-top: 24px; background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; padding:16px;">
               <label style="font-weight:600; color:var(--primary); display:flex; align-items:center; gap:6px;">
-                <i data-lucide="sparkles"></i> Google Gemini API Key (Koreksi AI)
+                <i data-lucide="sparkles"></i> Google Gemini API Key (Koreksi AI — Mendukung Multi-Key)
               </label>
               <div style="display:flex; gap:10px; margin-top:6px;">
-                <input type="password" id="settingGeminiApiKey" class="form-control" placeholder="Masukkan Gemini API Key Anda..." style="flex:1;">
+                <input type="password" id="settingGeminiApiKey" class="form-control" placeholder="Masukkan 1 atau beberapa API Key (pisahkan dengan koma)..." style="flex:1;">
                 <button class="btn btn-primary" onclick="saveSettingGeminiApiKey()"><i data-lucide="save"></i> Simpan ke Server</button>
               </div>
               <p style="font-size:0.75rem; color:var(--text-muted); margin-top:6px;">
-                API Key ini akan tersimpan permanen di database Google Sheets (sheet <b>pengaturan</b>) dan terisi otomatis saat Anda mengoreksi tugas AI.
+                Tersimpan permanen di database Google Sheets (sheet <b>pengaturan</b>). Anda dapat memasukkan lebih dari 1 API Key dipisahkan koma (<code>key1, key2</code>) agar sistem otomatis berpindah key jika kuota harian habis.
               </p>
             </div>
           </div>
@@ -8423,6 +8423,17 @@
         <span style="font-size:0.75rem; color:#64748b;">(Siswa yang gagal diproses tidak otomatis tersimpan, bisa diulangi 1-klik)</span>
       </div>
 
+      <!-- Banner Auto-Checkpoint Draf Tersimpan -->
+      <div id="aiCheckpointBanner" style="display:none; background:#fffbeb; border:1px solid #fcd34d; border-radius:10px; padding:10px 14px; margin-bottom:12px; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+        <div style="font-size:0.82rem; color:#92400e;">
+          💾 <b>Draf checkpoint ditemukan:</b> <span id="aiCheckpointInfoText">0 tugas</span> tersimpan lokal dari sesi sebelumnya.
+        </div>
+        <div style="display:flex; gap:6px;">
+          <button type="button" onclick="pulihkanCheckpointDraftAI()" class="btn btn-sm" style="background:#d97706; color:#fff; border:none; font-size:0.76rem; padding:4px 10px; border-radius:6px; font-weight:600;">📥 Pulihkan Draf</button>
+          <button type="button" onclick="hapusCheckpointDraftAI()" class="btn btn-sm" style="background:#fff; color:#b45309; border:1px solid #fcd34d; font-size:0.76rem; padding:4px 8px; border-radius:6px;">🗑️ Hapus</button>
+        </div>
+      </div>
+
       <div id="koreksiAiStatusBox" style="display:none; background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; padding:14px; margin-bottom:16px; font-size:0.85rem; max-height:190px; overflow-y:auto;">
         <div id="koreksiAiProgressText" style="font-weight:600; color:var(--primary); margin-bottom:6px;">Menyiapkan file tugas siswa...</div>
         <div id="koreksiAiLog" style="font-family:monospace; color:#334155; white-space:pre-wrap; font-size:0.78rem; line-height:1.45;"></div>
@@ -8437,10 +8448,11 @@
           </div>
           <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
             <button type="button" id="btnRetryAllFailedAi" onclick="ulangiSemuaKoreksiGagal()" style="display:none; padding:4px 10px; font-size:0.75rem; font-weight:700; border-radius:6px; border:1px solid #fca5a5; background:#fef2f2; color:#dc2626; cursor:pointer;">🔄 Ulangi Semua yang Gagal (<span id="countFailedAi">0</span>)</button>
-            <span style="font-size:0.75rem; color:#64748b;">Anda dapat mengedit nilai/catatan atau buka file asli siswa</span>
+            <span style="font-size:0.75rem; color:#64748b;">Edit nilai, tandai acuan kalibrasi, atau buka file asli siswa</span>
           </div>
         </div>
-        <div id="koreksiAiStatsBar" style="display:none; padding:8px 16px; background:#f8fafc; border-bottom:1px solid #e2e8f0; font-size:0.76rem; color:#334155; display:flex; flex-wrap:wrap; gap:12px; align-items:center;"></div>
+        <div id="koreksiAiStatsBar" style="display:none; padding:8px 16px; background:#f8fafc; border-bottom:1px solid #e2e8f0; font-size:0.76rem; color:#334155; flex-wrap:wrap; gap:12px; align-items:center;"></div>
+        <div id="koreksiAiFilterBar" style="display:none; padding:7px 16px; background:#fff; border-bottom:1px solid #e2e8f0; gap:6px; flex-wrap:wrap; align-items:center;"></div>
         <div style="max-height:340px; overflow-y:auto;">
           <table style="width:100%; border-collapse:collapse; font-size:0.8rem; text-align:left;">
             <thead>
@@ -8462,11 +8474,17 @@
         </div>
       </div>
 
-      <div style="display:flex; justify-content:space-between; align-items:center; border-top:1px solid var(--border-color); padding-top:14px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; border-top:1px solid var(--border-color); padding-top:14px; flex-wrap:wrap; gap:8px;">
         <button class="btn" onclick="switchAiTab('diskusi')" style="background:#f1f5f9;">⬅️ Kembali ke Diskusi</button>
-        <button class="btn btn-primary" id="btnJalankanKoreksiAI" onclick="jalankanKoreksiAIMassal()" style="background: linear-gradient(135deg, #4f46e5 0%, #7c3aed 100%); border:none; display:flex; align-items:center; gap:6px;">
-          <i data-lucide="zap"></i> Jalankan Koreksi AI Massal
-        </button>
+        <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+          <button type="button" class="btn" id="btnStopKoreksiAI" onclick="stopKoreksiAIMassal()" style="display:none; background:#fee2e2; color:#dc2626; border:1px solid #fca5a5; font-weight:700;">⏹️ Hentikan</button>
+          <button type="button" class="btn" id="btnUjiSampelKoreksiAI" onclick="jalankanKoreksiAIMassal(3)" style="background:#eff6ff; color:#1d4ed8; border:1px solid #93c5fd; font-weight:600; display:flex; align-items:center; gap:5px;">
+            🧪 Uji 3 Siswa
+          </button>
+          <button class="btn btn-primary" id="btnJalankanKoreksiAI" onclick="jalankanKoreksiAIMassal(0)" style="background: linear-gradient(135deg, #4f46e5 0%, #7c3aed 100%); border:none; display:flex; align-items:center; gap:6px;">
+            <i data-lucide="zap"></i> Jalankan Koreksi AI Massal
+          </button>
+        </div>
       </div>
     </div>
 
@@ -8952,6 +8970,7 @@ Tuliskan ringkas, terstruktur per poin, maksimal 1500 karakter dalam bahasa Indo
     function onMateriAiSelectionChanged() {
       const selMateri = document.getElementById('modalMateriKoreksiAI').value;
       loadMateriAiPromptAndChat(selMateri);
+      checkAndShowCheckpointBanner();
     }
 
     function loadMateriAiPromptAndChat(materiKey) {
@@ -9105,13 +9124,21 @@ Tuliskan ringkas, terstruktur per poin, maksimal 1500 karakter dalam bahasa Indo
       chatBox.scrollTop = chatBox.scrollHeight;
     }
 
-    function getActiveGeminiApiKey() {
-      let savedKey = localStorage.getItem('gemini_api_key') || '';
-      if (!savedKey && Array.isArray(dataSettings)) {
+    let _activeGeminiKeyIdx = 0;
+    function getAllGeminiApiKeys(overrideRaw = null) {
+      let raw = overrideRaw || localStorage.getItem('gemini_api_key') || '';
+      if (!raw && Array.isArray(dataSettings)) {
         let sObj = dataSettings.find(s => getVal(s, ['key', 'pengaturan']) === "GEMINI_API_KEY");
-        if (sObj) savedKey = getVal(sObj, ['value', 'nilai', 'val']) || '';
+        if (sObj) raw = getVal(sObj, ['value', 'nilai', 'val']) || '';
       }
-      return savedKey;
+      return raw.split(/[\n,;]+/).map(k => k.trim()).filter(k => k.length > 10);
+    }
+
+    function getActiveGeminiApiKey() {
+      const keys = getAllGeminiApiKeys();
+      if (keys.length === 0) return '';
+      if (_activeGeminiKeyIdx >= keys.length) _activeGeminiKeyIdx = 0;
+      return keys[_activeGeminiKeyIdx];
     }
 
     function getSelectedGeminiModelPreset() {
@@ -9563,12 +9590,14 @@ PESAN / INSTRUKSI BARU DARI GURU:
 
       document.getElementById('koreksiAiStatusBox').style.display = 'none';
       document.getElementById('koreksiAiLog').innerText = '';
+      checkAndShowCheckpointBanner();
       modal.style.display = 'flex';
       lucide.createIcons();
     }
 
     function onModalKelasKoreksiAIChanged() {
       populateModalMateriKoreksiAI();
+      checkAndShowCheckpointBanner();
     }
 
     function populateModalMateriKoreksiAI(preferMateriJudul = "") {
@@ -10546,47 +10575,67 @@ PESAN / INSTRUKSI BARU DARI GURU:
         return respParts.map(p => p.text || '').join('');
       };
 
-      for (let pass = 0; pass < 3; pass++) {
-        for (let m of models) {
-          try {
-            let url = `https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent?key=${apiKey}`;
-            let res = await fetchWithAbortTimeout(url, {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify(buildPayload(m, true, true))
-            }, 40000);
+      const allKeys = getAllGeminiApiKeys(apiKey);
+      const keyPool = allKeys.length > 0 ? allKeys : (apiKey ? [apiKey] : []);
+      if (keyPool.length === 0) throw new Error("Google Gemini API Key kosong.");
 
-            // Jika model menolak thinkingConfig atau responseSchema (HTTP 400), coba ulang tanpa opsi tersebut namun tetap JSON mode
-            if (res.status === 400) {
-              res = await fetchWithAbortTimeout(url, {
+      for (let pass = 0; pass < 3; pass++) {
+        for (let kOffset = 0; kOffset < keyPool.length; kOffset++) {
+          const keyIdx = (_activeGeminiKeyIdx + kOffset) % keyPool.length;
+          const activeKey = keyPool[keyIdx];
+          let quotaHitOnThisKey = false;
+
+          for (let m of models) {
+            try {
+              let url = `https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent?key=${activeKey}`;
+              let res = await fetchWithAbortTimeout(url, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(buildPayload(m, false, false))
+                body: JSON.stringify(buildPayload(m, true, true))
               }, 40000);
-            }
 
-            if (res.ok) {
-              const data = await res.json();
-              const text = extractFinalText(data);
-              if (text && text.trim()) {
-                window._lastGeminiModelUsed = m;
-                _stickyWorkingGeminiModel = { preset, model: m };
-                return text;
+              // Jika model menolak thinkingConfig atau responseSchema (HTTP 400), coba ulang tanpa opsi tersebut namun tetap JSON mode
+              if (res.status === 400) {
+                res = await fetchWithAbortTimeout(url, {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify(buildPayload(m, false, false))
+                }, 40000);
               }
-              lastErrText = `Model ${m} mengembalikan respons kosong`;
-            } else if (res.status === 429) {
-              lastErrText = `Model ${m} status 429 (Rate Limit)`;
-              if (_stickyWorkingGeminiModel.model === m) _stickyWorkingGeminiModel = { preset: '', model: '' };
-              continue;
-            } else if (res.status === 404) {
-              lastErrText = `Model ${m} tidak tersedia (404)`;
-              continue;
-            } else {
-              let errText = await res.text();
-              lastErrText = `Model ${m} status ${res.status}: ${errText.substring(0, 120)}`;
+
+              if (res.ok) {
+                const data = await res.json();
+                const text = extractFinalText(data);
+                if (text && text.trim()) {
+                  window._lastGeminiModelUsed = m;
+                  _stickyWorkingGeminiModel = { preset, model: m };
+                  _activeGeminiKeyIdx = keyIdx;
+                  return text;
+                }
+                lastErrText = `Model ${m} mengembalikan respons kosong`;
+              } else if (res.status === 429) {
+                lastErrText = `Key #${keyIdx + 1} Model ${m} status 429 (Rate Limit)`;
+                if (_stickyWorkingGeminiModel.model === m) _stickyWorkingGeminiModel = { preset: '', model: '' };
+                quotaHitOnThisKey = true;
+                continue;
+              } else if (res.status === 403 || res.status === 401) {
+                lastErrText = `Key #${keyIdx + 1} ditolak (${res.status})`;
+                quotaHitOnThisKey = true;
+                break; // Pindah ke API Key berikutnya
+              } else if (res.status === 404) {
+                lastErrText = `Model ${m} tidak tersedia (404)`;
+                continue;
+              } else {
+                let errText = await res.text();
+                lastErrText = `Model ${m} status ${res.status}: ${errText.substring(0, 120)}`;
+              }
+            } catch(e) {
+              lastErrText = e.name === 'AbortError' ? `Model ${m} timeout (>40 detik)` : e.message;
             }
-          } catch(e) {
-            lastErrText = e.name === 'AbortError' ? `Model ${m} timeout (>40 detik)` : e.message;
+          }
+
+          if (quotaHitOnThisKey && keyPool.length > 1 && kOffset < keyPool.length - 1) {
+            if (onWaitNotify) onWaitNotify(`🔑 Key #${keyIdx + 1} kena limit, otomatis beralih ke API Key #${((keyIdx + 1) % keyPool.length) + 1}...`);
           }
         }
 
@@ -10831,8 +10880,44 @@ PESAN / INSTRUKSI BARU DARI GURU:
     }
 
     // ============================================
-    // KALIBRASI GAYA PENILAIAN GURU (FEW-SHOT ANCHOR)
+    // KALIBRASI GAYA PENILAIAN GURU (FEW-SHOT ANCHOR + PIN MANUAL)
     // ============================================
+    function getPinnedCalibrationKey(materiStr) {
+      const n = (materiStr || "").toString().toLowerCase().replace(/[^a-z0-9]/g, '').trim() || 'umum';
+      return `AI_CAL_PINS_${n}`;
+    }
+
+    function getPinnedCalibrationAnchors(materiStr) {
+      try {
+        const raw = localStorage.getItem(getPinnedCalibrationKey(materiStr));
+        const arr = raw ? JSON.parse(raw) : [];
+        return Array.isArray(arr) ? arr : [];
+      } catch(e) { return []; }
+    }
+
+    function togglePinCalibrationExample(idx) {
+      const item = currentAiEvaluationDrafts[idx];
+      if (!item || item.isError || item.nilai === null || isNaN(item.nilai)) return;
+      const selMat = (document.getElementById('modalMateriKoreksiAI') && document.getElementById('modalMateriKoreksiAI').value) || item.judulMateri || item.idMateri;
+      const key = getPinnedCalibrationKey(selMat);
+      let pins = getPinnedCalibrationAnchors(selMat);
+      const existIdx = pins.findIndex(p => p.username === item.username);
+      if (existIdx !== -1) {
+        pins.splice(existIdx, 1);
+        item.isPinnedAnchor = false;
+      } else {
+        pins.unshift({
+          username: item.username,
+          nilai: Number(item.nilai),
+          keterangan: (item.keterangan || '').toString().trim().substring(0, 260)
+        });
+        pins = pins.slice(0, 4);
+        item.isPinnedAnchor = true;
+      }
+      try { localStorage.setItem(key, JSON.stringify(pins)); } catch(e) {}
+      renderKoreksiAiReviewTable();
+    }
+
     function buildTeacherCalibrationExamples(idMateriVal, judulMateriVal) {
       const chkCal = document.getElementById('chkUseCalibrationAi');
       if (chkCal && !chkCal.checked) return "";
@@ -10840,6 +10925,10 @@ PESAN / INSTRUKSI BARU DARI GURU:
       const norm = (s) => (s || "").toString().toLowerCase().replace(/[^a-z0-9]/g, '').trim();
       const targetMid = norm(idMateriVal);
       const targetJudul = norm(judulMateriVal);
+
+      // 1. Prioritaskan contoh yang di-PIN langsung oleh Guru
+      const selMat = (document.getElementById('modalMateriKoreksiAI') && document.getElementById('modalMateriKoreksiAI').value) || judulMateriVal || idMateriVal;
+      let pinned = getPinnedCalibrationAnchors(selMat);
 
       let scored = (Array.isArray(dataNilai) ? dataNilai : []).filter(n => {
         let nMid = norm(getVal(n, ['id_materi', 'idmateri', 'modul']));
@@ -10854,19 +10943,99 @@ PESAN / INSTRUKSI BARU DARI GURU:
         keterangan: (getVal(n, ['keterangan', 'catatan']) || "").toString().trim().substring(0, 260)
       }));
 
-      if (scored.length === 0) return "";
-      scored.sort((a, b) => b.nilai - a.nilai);
-
-      // Pilih hingga 3 contoh representatif (tinggi, menengah, rendah)
-      let anchors = [];
-      if (scored.length <= 3) {
-        anchors = scored;
-      } else {
-        anchors = [scored[0], scored[Math.floor(scored.length / 2)], scored[scored.length - 1]];
+      let anchors = [...pinned.slice(0, 3)];
+      if (anchors.length < 3 && scored.length > 0) {
+        scored.sort((a, b) => b.nilai - a.nilai);
+        const candidates = scored.length <= 3
+          ? scored
+          : [scored[0], scored[Math.floor(scored.length / 2)], scored[scored.length - 1]];
+        for (let c of candidates) {
+          if (anchors.length >= 3) break;
+          if (!anchors.some(a => a.nilai === c.nilai && a.keterangan === c.keterangan)) {
+            anchors.push(c);
+          }
+        }
       }
 
+      if (anchors.length === 0) return "";
       return `\nCONTOH KALIBRASI STANDAR PENILAIAN GURU SEBELUMNYA PADA MATERI INI (IKUTI TINGKAT KETEGASAN & GAYA CATATAN INI):\n` +
         anchors.map((a, i) => `- Contoh #${i + 1}: Nilai ${a.nilai}/100 | Catatan: "${a.keterangan}"`).join("\n") + "\n";
+    }
+
+    // ============================================
+    // AUTO-CHECKPOINT DRAF & FILTER REVIEW TABLE
+    // ============================================
+    let currentAiReviewFilter = 'all';
+
+    function getAiCheckpointStorageKey() {
+      const k = (document.getElementById('modalKelasKoreksiAI')?.value || 'semua').toLowerCase().replace(/[^a-z0-9]/g, '');
+      const m = (document.getElementById('modalMateriKoreksiAI')?.value || 'semua').toLowerCase().replace(/[^a-z0-9]/g, '');
+      return `AI_DRAFT_CHECKPOINT_${k}_${m}`;
+    }
+
+    function saveCheckpointDraftAI() {
+      try {
+        if (!currentAiEvaluationDrafts || currentAiEvaluationDrafts.length === 0) return;
+        const compact = currentAiEvaluationDrafts.map(d => ({
+          nama: d.nama, username: d.username, kelas: d.kelas, idMateri: d.idMateri, judulMateri: d.judulMateri,
+          tipe: d.tipe, nilai: d.nilai, keterangan: d.keterangan, catatan_guru: d.catatan_guru,
+          timestamp: d.timestamp, waktu: d.waktu, durasi: d.durasi, payload: d.payload,
+          rubrikBreakdown: d.rubrikBreakdown, detailSoal: d.detailSoal,
+          tingkatKeyakinan: d.tingkatKeyakinan, sourceMode: d.sourceMode,
+          isThumbnailFallback: d.isThumbnailFallback, pageCount: d.pageCount,
+          modelUsed: d.modelUsed, isError: d.isError, fileUrl: d.fileUrl || d._preparedItem?.fileUrl || ''
+        }));
+        localStorage.setItem(getAiCheckpointStorageKey(), JSON.stringify({
+          savedAt: new Date().toLocaleTimeString('id-ID'),
+          drafts: compact
+        }));
+      } catch (e) {}
+    }
+
+    function checkAndShowCheckpointBanner() {
+      const banner = document.getElementById('aiCheckpointBanner');
+      const infoText = document.getElementById('aiCheckpointInfoText');
+      if (!banner) return;
+      try {
+        const raw = localStorage.getItem(getAiCheckpointStorageKey());
+        if (!raw) { banner.style.display = 'none'; return; }
+        const parsed = JSON.parse(raw);
+        if (parsed && Array.isArray(parsed.drafts) && parsed.drafts.length > 0) {
+          if (infoText) infoText.innerText = `${parsed.drafts.length} tugas (pukul ${parsed.savedAt || '-'})`;
+          banner.style.display = 'flex';
+        } else {
+          banner.style.display = 'none';
+        }
+      } catch (e) { banner.style.display = 'none'; }
+    }
+
+    function pulihkanCheckpointDraftAI() {
+      try {
+        const raw = localStorage.getItem(getAiCheckpointStorageKey());
+        if (!raw) return;
+        const parsed = JSON.parse(raw);
+        if (parsed && Array.isArray(parsed.drafts) && parsed.drafts.length > 0) {
+          currentAiEvaluationDrafts = parsed.drafts;
+          renderKoreksiAiReviewTable();
+          const banner = document.getElementById('aiCheckpointBanner');
+          if (banner) banner.style.display = 'none';
+          const statusBox = document.getElementById('koreksiAiStatusBox');
+          const progressText = document.getElementById('koreksiAiProgressText');
+          if (statusBox) statusBox.style.display = 'block';
+          if (progressText) progressText.innerHTML = `📥 <b>${parsed.drafts.length} draf berhasil dipulihkan dari checkpoint lokal!</b> Periksa lalu klik Simpan.`;
+        }
+      } catch (e) { alert("Gagal memulihkan checkpoint: " + e.message); }
+    }
+
+    function hapusCheckpointDraftAI() {
+      try { localStorage.removeItem(getAiCheckpointStorageKey()); } catch (e) {}
+      const banner = document.getElementById('aiCheckpointBanner');
+      if (banner) banner.style.display = 'none';
+    }
+
+    function setReviewFilter(filterKey) {
+      currentAiReviewFilter = filterKey || 'all';
+      renderKoreksiAiReviewTable();
     }
 
     // ============================================
@@ -10877,6 +11046,7 @@ PESAN / INSTRUKSI BARU DARI GURU:
       const tbody = document.getElementById('tbodyKoreksiAiReview');
       const countEl = document.getElementById('countHasilAiReview');
       const statsBar = document.getElementById('koreksiAiStatsBar');
+      const filterBar = document.getElementById('koreksiAiFilterBar');
       const retryAllBtn = document.getElementById('btnRetryAllFailedAi');
       const countFailedEl = document.getElementById('countFailedAi');
       if (!reviewBox || !tbody) return;
@@ -10886,6 +11056,7 @@ PESAN / INSTRUKSI BARU DARI GURU:
         tbody.innerHTML = '';
         if (countEl) countEl.innerText = '0';
         if (statsBar) statsBar.style.display = 'none';
+        if (filterBar) filterBar.style.display = 'none';
         if (retryAllBtn) retryAllBtn.style.display = 'none';
         return;
       }
@@ -10893,6 +11064,10 @@ PESAN / INSTRUKSI BARU DARI GURU:
       reviewBox.style.display = 'block';
       const validDrafts = currentAiEvaluationDrafts.filter(d => !d.isError && d.nilai !== null && !isNaN(d.nilai));
       const failedCount = currentAiEvaluationDrafts.filter(d => d.isError).length;
+      const lowScoreCount = validDrafts.filter(d => Number(d.nilai) < 75).length;
+      const checkGuruCount = currentAiEvaluationDrafts.filter(d => !d.isError && (d.tingkatKeyakinan === 'rendah' || d.isThumbnailFallback)).length;
+      const plagCountAll = currentAiEvaluationDrafts.filter(d => (d.catatan_guru || '').includes('⚠️')).length;
+
       if (countEl) countEl.innerText = `${validDrafts.length}/${currentAiEvaluationDrafts.length}`;
 
       if (retryAllBtn) {
@@ -10906,23 +11081,45 @@ PESAN / INSTRUKSI BARU DARI GURU:
           const avg = (scores.reduce((a, b) => a + b, 0) / scores.length).toFixed(1);
           const maxS = Math.max(...scores);
           const minS = Math.min(...scores);
-          const lowCount = scores.filter(s => s < 75).length;
-          const plagCount = validDrafts.filter(d => (d.catatan_guru || '').includes('⚠️')).length;
           statsBar.style.display = 'flex';
           statsBar.innerHTML = `
             <span>📊 <b>Rata-rata:</b> ${avg}</span>
             <span>🏆 <b>Tertinggi:</b> ${maxS}</span>
             <span>📉 <b>Terendah:</b> ${minS}</span>
-            <span style="color:${lowCount > 0 ? '#b45309' : '#047857'};">🎯 <b>Nilai &lt; 75:</b> ${lowCount} siswa</span>
-            <span style="color:${plagCount > 0 ? '#dc2626' : '#047857'};">🔎 <b>Indikasi Plagiasi:</b> ${plagCount}</span>
+            <span style="color:${lowScoreCount > 0 ? '#b45309' : '#047857'};">🎯 <b>Nilai &lt; 75:</b> ${lowScoreCount} siswa</span>
+            <span style="color:${plagCountAll > 0 ? '#dc2626' : '#047857'};">🔎 <b>Indikasi Plagiasi:</b> ${plagCountAll}</span>
           `;
         } else {
           statsBar.style.display = 'none';
         }
       }
 
+      if (filterBar) {
+        filterBar.style.display = 'flex';
+        const mkPill = (key, label, count) => {
+          const active = currentAiReviewFilter === key;
+          return `<button type="button" onclick="setReviewFilter('${key}')" style="padding:3px 9px; border-radius:999px; font-size:11px; font-weight:600; cursor:pointer; border:1px solid ${active ? 'var(--primary)' : '#cbd5e1'}; background:${active ? '#eff6ff' : '#fff'}; color:${active ? 'var(--primary)' : '#475569'};">${label} (${count})</button>`;
+        };
+        filterBar.innerHTML = `<span style="font-size:11px; color:#64748b; font-weight:600;">Filter:</span>` +
+          mkPill('all', 'Semua', currentAiEvaluationDrafts.length) +
+          mkPill('low', '< 75', lowScoreCount) +
+          mkPill('check', '🔎 Cek Guru', checkGuruCount) +
+          mkPill('plag', '⚠️ Plagiasi', plagCountAll) +
+          mkPill('err', '❌ Gagal', failedCount);
+      }
+
+      const selMat = (document.getElementById('modalMateriKoreksiAI') && document.getElementById('modalMateriKoreksiAI').value) || '';
+      const pinnedSet = new Set(getPinnedCalibrationAnchors(selMat).map(p => p.username));
+
       let html = '';
       currentAiEvaluationDrafts.forEach((item, idx) => {
+        const isPlag = (item.catatan_guru || '').includes('⚠️');
+        const isCheck = !item.isError && (item.tingkatKeyakinan === 'rendah' || item.isThumbnailFallback);
+        const isLow = !item.isError && item.nilai !== null && Number(item.nilai) < 75;
+        if (currentAiReviewFilter === 'low' && !isLow) return;
+        if (currentAiReviewFilter === 'check' && !isCheck) return;
+        if (currentAiReviewFilter === 'plag' && !isPlag) return;
+        if (currentAiReviewFilter === 'err' && !item.isError) return;
         let rubrikHtml = '';
         if (item.rubrikBreakdown && typeof item.rubrikBreakdown === 'object') {
           let badges = [];
@@ -10984,6 +11181,10 @@ PESAN / INSTRUKSI BARU DARI GURU:
           plagiasiBg = '#fef2f2';
         }
 
+        const isPinned = item.isPinnedAnchor || pinnedSet.has(item.username);
+        let pinBtnHtml = !item.isError
+          ? `<button type="button" onclick="togglePinCalibrationExample(${idx})" title="Tandai sebagai contoh acuan penilaian untuk kelas/koreksi berikutnya" style="margin-top:4px; width:100%; padding:3px 6px; font-size:10px; font-weight:600; border-radius:5px; border:1px solid ${isPinned ? '#7c3aed' : '#e2e8f0'}; background:${isPinned ? '#f5f3ff' : '#f8fafc'}; color:${isPinned ? '#6d28d9' : '#475569'}; cursor:pointer;">${isPinned ? '📌 Acuan Aktif' : '📌 Jadikan Acuan'}</button>`
+          : '';
         let retryBtnHtml = item._preparedItem
           ? `<button type="button" onclick="ulangiKoreksiSatuSiswa(${idx})" style="margin-top:6px; width:100%; padding:3px 6px; font-size:10px; font-weight:600; border-radius:5px; border:1px solid #cbd5e1; background:#fff; color:#334155; cursor:pointer;">🔄 Ulangi Koreksi</button>`
           : '';
@@ -11014,6 +11215,7 @@ PESAN / INSTRUKSI BARU DARI GURU:
                 ${escapeHtmlAi(plagiasiText)}
               </div>
               ${retryBtnHtml}
+              ${pinBtnHtml}
             </td>
           </tr>
         `;
@@ -11038,6 +11240,7 @@ PESAN / INSTRUKSI BARU DARI GURU:
           } catch(e) {}
         }
         renderKoreksiAiReviewTable();
+        saveCheckpointDraftAI();
       }
     }
 
@@ -11051,6 +11254,7 @@ PESAN / INSTRUKSI BARU DARI GURU:
             currentAiEvaluationDrafts[idx].payload.data = JSON.stringify(curData);
           } catch(e) {}
         }
+        saveCheckpointDraftAI();
       }
     }
 
@@ -11206,6 +11410,7 @@ PESAN / INSTRUKSI BARU DARI GURU:
         });
 
         let skipMsg = skippedErrors > 0 ? ` (${skippedErrors} siswa gagal dilewati agar tidak menyimpan nilai kosong)` : '';
+        if (skippedErrors === 0) hapusCheckpointDraftAI();
         if (statusEl) statusEl.innerHTML = `<span style="color:#10b981; font-weight:700;">✅ Berhasil menyimpan ${validDrafts.length} nilai ke database!${skipMsg}</span>`;
         if (progressText) progressText.innerHTML = `✅ <b>Berhasil menyimpan ${validDrafts.length} nilai siswa ke database LMS!${skipMsg}</b>`;
 
@@ -11625,7 +11830,19 @@ Kembalikan HANYA objek JSON valid sesuai skema.`;
       };
     }
 
-    async function jalankanKoreksiAIMassal() {
+    let _koreksiAiAbortFlag = false;
+    const _sessionFetchedFileCache = new Map();
+
+    function stopKoreksiAIMassal() {
+      _koreksiAiAbortFlag = true;
+      const btnStop = document.getElementById('btnStopKoreksiAI');
+      if (btnStop) {
+        btnStop.disabled = true;
+        btnStop.innerText = "⏳ Menghentikan...";
+      }
+    }
+
+    async function jalankanKoreksiAIMassal(sampleLimit = 0) {
       const apiKey = getActiveGeminiApiKey();
       const instruksi = document.getElementById('instruksiTugasAI').value.trim();
       const selKelas = document.getElementById('modalKelasKoreksiAI').value;
@@ -11646,12 +11863,22 @@ Kembalikan HANYA objek JSON valid sesuai skema.`;
       const progressText = document.getElementById('koreksiAiProgressText');
       const logEl = document.getElementById('koreksiAiLog');
       const btn = document.getElementById('btnJalankanKoreksiAI');
+      const btnUji = document.getElementById('btnUjiSampelKoreksiAI');
+      const btnStop = document.getElementById('btnStopKoreksiAI');
 
       statusBox.style.display = 'block';
       logEl.innerText = "";
       btn.disabled = true;
+      if (btnUji) btnUji.disabled = true;
+      _koreksiAiAbortFlag = false;
+      if (btnStop) {
+        btnStop.style.display = 'inline-block';
+        btnStop.disabled = false;
+        btnStop.innerText = "⏹️ Hentikan";
+      }
 
       currentAiEvaluationDrafts = [];
+      currentAiReviewFilter = 'all';
       currentAiBatchContext = null;
       _backendDriveProxyAvailable = true; // Reset pengecekan proxy untuk setiap sesi baru
       renderKoreksiAiReviewTable();
@@ -11816,21 +12043,28 @@ Kembalikan HANYA objek JSON valid sesuai skema.`;
         return timeA - timeB;
       });
 
+      const totalQueueBeforeSample = listTugas.length;
+      if (sampleLimit && sampleLimit > 0 && listTugas.length > sampleLimit) {
+        listTugas = listTugas.slice(0, sampleLimit);
+      }
+
       const koreksiMode = getKoreksiAiMode();
       const soalGuru = document.getElementById('soalTugasAI') ? document.getElementById('soalTugasAI').value.trim() : "";
       const kunciJawabanGuru = document.getElementById('kunciJawabanAI') ? document.getElementById('kunciJawabanAI').value.trim() : "";
 
       // ================================================================
-      // FASE 1: PENGUNDUHAN FILE UTUH & EKSTRAKSI SELURUH HALAMAN + METADATA
+      // FASE 1: PENGUNDUHAN PARALEL (3 BERKAS SEKALIGUS) + CACHE SESI
       // ================================================================
-      progressText.innerText = `Fase 1/2: Mengunduh & mengekstrak utuh ${listTugas.length} berkas siswa...`;
-      logEl.innerText += `=== FASE 1: EKSTRAKSI BERKAS UTUH & ANALISIS PLAGIASI (${listTugas.length} siswa unik${skippedDuplicateUploadsCount > 0 ? `, ${skippedDuplicateUploadsCount} upload lama/dobel otomatis dilewati` : ''}${skippedAlreadyScoredCount > 0 ? `, ${skippedAlreadyScoredCount} siswa sudah dinilai dilewati` : ''}) ===\n`;
+      progressText.innerText = `Fase 1/2: Mengunduh paralel & mengekstrak utuh ${listTugas.length} berkas siswa...`;
+      logEl.innerText += `=== FASE 1: EKSTRAKSI PARALEL (${listTugas.length} siswa${sampleLimit > 0 ? ` — MODE UJI SAMPEL dari ${totalQueueBeforeSample} antrean` : ''}${skippedDuplicateUploadsCount > 0 ? `, ${skippedDuplicateUploadsCount} upload lama/dobel dilewati` : ''}${skippedAlreadyScoredCount > 0 ? `, ${skippedAlreadyScoredCount} siswa sudah dinilai dilewati` : ''}) ===\n`;
 
-      let preparedItems = [];
+      let preparedItems = new Array(listTugas.length);
       let thumbnailFallbackCount = 0;
+      let extractedDoneCount = 0;
 
-      for (let i = 0; i < listTugas.length; i++) {
-        let t = listTugas[i];
+      const prepareSingleTask = async (idx) => {
+        if (_koreksiAiAbortFlag) return;
+        let t = listTugas[idx];
         let namaSiswa = getVal(t, ['nama', 'namalengkap', 'namasiswa']) || "Siswa";
         let fileUrl = extractFileUrlFromLogRow(t);
         let usernameSiswa = getVal(t, ['username', 'nisn']) || "";
@@ -11859,86 +12093,97 @@ Kembalikan HANYA objek JSON valid sesuai skema.`;
         let tWaktuSubmit = extractWaktuFromLogRow(t) || isoTimestamp;
         let tDurasi = getVal(t, ['durasi', 'waktuaktif']) || "-";
 
-        logEl.innerText += `[Ekstrak ${i+1}/${listTugas.length}] ${namaSiswa}... `;
-        logEl.scrollTop = logEl.scrollHeight;
-
         let docxDetails = null;
         let attachments = [];
         let fileDownloaded = false;
         let sourceMode = "";
         let isThumbnailFallback = false;
         let docxMeta = null;
+        let fromCache = false;
 
         if (fileUrl) {
-          try {
-            const fetched = await fetchDriveFileArrayBuffer(fileUrl);
-            if (fetched && fetched.arrayBuffer) {
-              fileDownloaded = true;
-              sourceMode = fetched.sourceMode;
-              isThumbnailFallback = !!fetched.isThumbnailFallback;
-              docxMeta = fetched.docxMeta || null;
-              if (isThumbnailFallback) thumbnailFallbackCount++;
+          const cacheKey = `${fileUrl}__${koreksiMode}`;
+          if (_sessionFetchedFileCache.has(cacheKey)) {
+            const c = _sessionFetchedFileCache.get(cacheKey);
+            docxDetails = c.docxDetails;
+            attachments = c.attachments ? [...c.attachments] : [];
+            fileDownloaded = c.fileDownloaded;
+            sourceMode = c.sourceMode;
+            isThumbnailFallback = c.isThumbnailFallback;
+            docxMeta = c.docxMeta;
+            fromCache = true;
+          } else {
+            try {
+              const fetched = await fetchDriveFileArrayBuffer(fileUrl);
+              if (fetched && fetched.arrayBuffer) {
+                fileDownloaded = true;
+                sourceMode = fetched.sourceMode;
+                isThumbnailFallback = !!fetched.isThumbnailFallback;
+                docxMeta = fetched.docxMeta || null;
+                if (isThumbnailFallback) thumbnailFallbackCount++;
 
-              const ab = fetched.arrayBuffer;
-              const uint8_16 = new Uint8Array(ab.slice(0, 16));
-              const isJpeg = uint8_16[0] === 0xFF && uint8_16[1] === 0xD8;
-              const isPng = uint8_16[0] === 0x89 && uint8_16[1] === 0x50 && uint8_16[2] === 0x4E && uint8_16[3] === 0x47;
-              const isWebp = uint8_16[8] === 0x57 && uint8_16[9] === 0x45 && uint8_16[10] === 0x42 && uint8_16[11] === 0x50;
-              const isZip = uint8_16[0] === 0x50 && uint8_16[1] === 0x4B; // PK (DOCX)
-              const isPdf = uint8_16[0] === 0x25 && uint8_16[1] === 0x50 && uint8_16[2] === 0x44 && uint8_16[3] === 0x46; // %PDF
+                const ab = fetched.arrayBuffer;
+                const uint8_16 = new Uint8Array(ab.slice(0, 16));
+                const isJpeg = uint8_16[0] === 0xFF && uint8_16[1] === 0xD8;
+                const isPng = uint8_16[0] === 0x89 && uint8_16[1] === 0x50 && uint8_16[2] === 0x4E && uint8_16[3] === 0x47;
+                const isWebp = uint8_16[8] === 0x57 && uint8_16[9] === 0x45 && uint8_16[10] === 0x42 && uint8_16[11] === 0x50;
+                const isZip = uint8_16[0] === 0x50 && uint8_16[1] === 0x4B; // PK (DOCX)
+                const isPdf = uint8_16[0] === 0x25 && uint8_16[1] === 0x50 && uint8_16[2] === 0x44 && uint8_16[3] === 0x46; // %PDF
 
-              if ((isJpeg || isPng || isWebp) && ab.byteLength < 15 * 1024 * 1024) {
-                let imgMime = isJpeg ? 'image/jpeg' : (isPng ? 'image/png' : 'image/webp');
-                attachments.push({ mimeType: imgMime, data: arrayBufferToBase64(ab), isImage: true });
-              } else if (isZip) {
-                docxDetails = await parseDocxFormattingDetails(ab);
-                // Jika DOCX berisi foto tempelan tulisan tangan (teks minim + gambar tertanam), kirim gambarnya ke Gemini Vision!
-                if (docxDetails && Array.isArray(docxDetails.embeddedImages) && docxDetails.embeddedImages.length > 0) {
-                  attachments.push(...docxDetails.embeddedImages);
-                } else if (koreksiMode === 'praktik' && fileUrl && (fileUrl.includes('drive.google.com') || fileUrl.includes('docs.google.com'))) {
-                  // Dual-audit Mode 2: ambil pratinjau visual ringan (halaman 1) agar AI melihat tampilan render asli DOCX (termasuk hasil WPS/Google Docs/HP)
-                  const fIdMatch = fileUrl.match(/[-\w]{25,}/);
-                  if (fIdMatch) {
-                    try {
-                      const ac = new AbortController();
-                      const tm = setTimeout(() => ac.abort(), 4500);
-                      const prevRes = await fetch(`https://lh3.googleusercontent.com/d/${fIdMatch[0]}=w1000`, { signal: ac.signal });
-                      clearTimeout(tm);
-                      if (prevRes.ok) {
-                        const prevAb = await prevRes.arrayBuffer();
-                        const p8 = new Uint8Array(prevAb.slice(0, 12));
-                        const isPImg = (p8[0] === 0xFF && p8[1] === 0xD8) || (p8[0] === 0x89 && p8[1] === 0x50);
-                        if (isPImg && prevAb.byteLength > 2048 && prevAb.byteLength < 4 * 1024 * 1024) {
-                          attachments.push({
-                            mimeType: p8[0] === 0xFF ? 'image/jpeg' : 'image/png',
-                            data: arrayBufferToBase64(prevAb),
-                            isImage: true
-                          });
+                if ((isJpeg || isPng || isWebp) && ab.byteLength < 15 * 1024 * 1024) {
+                  let imgMime = isJpeg ? 'image/jpeg' : (isPng ? 'image/png' : 'image/webp');
+                  attachments.push({ mimeType: imgMime, data: arrayBufferToBase64(ab), isImage: true });
+                } else if (isZip) {
+                  docxDetails = await parseDocxFormattingDetails(ab);
+                  if (docxDetails && Array.isArray(docxDetails.embeddedImages) && docxDetails.embeddedImages.length > 0) {
+                    attachments.push(...docxDetails.embeddedImages);
+                  } else if (koreksiMode === 'praktik' && fileUrl && (fileUrl.includes('drive.google.com') || fileUrl.includes('docs.google.com'))) {
+                    const fIdMatch = fileUrl.match(/[-\w]{25,}/);
+                    if (fIdMatch) {
+                      try {
+                        const ac = new AbortController();
+                        const tm = setTimeout(() => ac.abort(), 4500);
+                        const prevRes = await fetch(`https://lh3.googleusercontent.com/d/${fIdMatch[0]}=w1000`, { signal: ac.signal });
+                        clearTimeout(tm);
+                        if (prevRes.ok) {
+                          const prevAb = await prevRes.arrayBuffer();
+                          const p8 = new Uint8Array(prevAb.slice(0, 12));
+                          const isPImg = (p8[0] === 0xFF && p8[1] === 0xD8) || (p8[0] === 0x89 && p8[1] === 0x50);
+                          if (isPImg && prevAb.byteLength > 2048 && prevAb.byteLength < 4 * 1024 * 1024) {
+                            attachments.push({
+                              mimeType: p8[0] === 0xFF ? 'image/jpeg' : 'image/png',
+                              data: arrayBufferToBase64(prevAb),
+                              isImage: true
+                            });
+                          }
                         }
-                      }
-                    } catch(ePrev) {}
+                      } catch(ePrev) {}
+                    }
+                  }
+                } else if (isPdf) {
+                  docxDetails = await parsePdfFormattingDetails(ab);
+                  if (ab.byteLength < 12 * 1024 * 1024) {
+                    attachments.push({ mimeType: 'application/pdf', data: arrayBufferToBase64(ab) });
+                  }
+                } else {
+                  docxDetails = await parseDocxFormattingDetails(ab);
+                  if (!docxDetails || !docxDetails.fullText) docxDetails = await parsePdfFormattingDetails(ab);
+                  if ((!docxDetails || !docxDetails.fullText) && ab.byteLength < 500000) {
+                    let plain = new TextDecoder('utf-8', { fatal: false }).decode(ab).trim();
+                    if (plain.length >= 15 && !isLikelyHtmlBuffer(ab)) {
+                      docxDetails = { fullText: plain, pageCount: 1, fonts: [], fontSizes: [], boldPhrases: [], italicPhrases: [], underlinePhrases: [], alignments: [], lineSpacings: [], firstLineIndents: [], imageDimensions: [], imageCount: 0 };
+                    }
                   }
                 }
-              } else if (isPdf) {
-                docxDetails = await parsePdfFormattingDetails(ab);
-                // Kirim PDF asli utuh ke Gemini multimodal (membaca seluruh halaman, rumus, diagram, dan scan tulisan tangan!)
-                if (ab.byteLength < 12 * 1024 * 1024) {
-                  attachments.push({ mimeType: 'application/pdf', data: arrayBufferToBase64(ab) });
-                }
-              } else {
-                // Coba fallback parse DOCX -> PDF -> plain text
-                docxDetails = await parseDocxFormattingDetails(ab);
-                if (!docxDetails || !docxDetails.fullText) docxDetails = await parsePdfFormattingDetails(ab);
-                if ((!docxDetails || !docxDetails.fullText) && ab.byteLength < 500000) {
-                  let plain = new TextDecoder('utf-8', { fatal: false }).decode(ab).trim();
-                  if (plain.length >= 15 && !isLikelyHtmlBuffer(ab)) {
-                    docxDetails = { fullText: plain, pageCount: 1, fonts: [], fontSizes: [], boldPhrases: [], italicPhrases: [], underlinePhrases: [], alignments: [], lineSpacings: [], firstLineIndents: [], imageDimensions: [], imageCount: 0 };
-                  }
-                }
+
+                // Simpan ke cache sesi jika berhasil diunduh
+                _sessionFetchedFileCache.set(cacheKey, {
+                  docxDetails, attachments: [...attachments], fileDownloaded, sourceMode, isThumbnailFallback, docxMeta
+                });
               }
+            } catch (fe) {
+              console.warn("Fetch student file err:", fe);
             }
-          } catch (fe) {
-            console.warn("Fetch student file err:", fe);
           }
         }
 
@@ -11947,20 +12192,22 @@ Kembalikan HANYA objek JSON valid sesuai skema.`;
           t._docxDetails = docxDetails;
         }
 
+        extractedDoneCount++;
+        progressText.innerText = `Fase 1/2: Mengekstrak berkas (${extractedDoneCount}/${listTugas.length})...`;
         const charLen = docxDetails && docxDetails.fullText ? docxDetails.fullText.trim().length : 0;
         const statusDesc = !fileUrl
           ? "⚠️ Tanpa link URL valid"
           : (fileDownloaded
               ? (isThumbnailFallback
                   ? "⚠️ Pratinjau Hal. 1 (backend proxy belum aktif)"
-                  : `✅ Utuh (${charLen > 0 ? charLen + " kar" : ""}${charLen > 0 && attachments.length > 0 ? " + " : ""}${attachments.length > 0 ? attachments.length + " lampiran visual" : ""})`)
+                  : `✅ Utuh${fromCache ? ' [Cache]' : ''} (${charLen > 0 ? charLen + " kar" : ""}${charLen > 0 && attachments.length > 0 ? " + " : ""}${attachments.length > 0 ? attachments.length + " lampiran visual" : ""})`)
               : `⚠️ Gagal unduh${window._lastDriveFetchError ? ` (${window._lastDriveFetchError})` : ''}`);
-        logEl.innerText += `${statusDesc}\n`;
+        logEl.innerText += `[Ekstrak ${extractedDoneCount}/${listTugas.length}] ${namaSiswa}... ${statusDesc}\n`;
         logEl.scrollTop = logEl.scrollHeight;
 
-        preparedItems.push({
+        preparedItems[idx] = {
           rawTask: t,
-          uploadOrder: i + 1,
+          uploadOrder: idx + 1,
           uploadTimeMs: parseDateTimestamp(tWaktuSubmit),
           namaSiswa,
           usernameSiswa,
@@ -11978,7 +12225,27 @@ Kembalikan HANYA objek JSON valid sesuai skema.`;
           docxMeta,
           parsedText: docxDetails && docxDetails.fullText ? docxDetails.fullText : "",
           attachments
-        });
+        };
+      };
+
+      // Jalankan worker pool paralel 3 unduhan bersamaan
+      let nextTaskIdx = 0;
+      const concurrency = Math.min(3, listTugas.length);
+      const workers = Array.from({ length: concurrency }, async () => {
+        while (nextTaskIdx < listTugas.length && !_koreksiAiAbortFlag) {
+          const curIdx = nextTaskIdx++;
+          await prepareSingleTask(curIdx);
+        }
+      });
+      await Promise.all(workers);
+      preparedItems = preparedItems.filter(Boolean);
+
+      if (_koreksiAiAbortFlag) {
+        progressText.innerHTML = `⏹️ <b>Proses dihentikan oleh Guru pada Fase 1.</b>`;
+        btn.disabled = false;
+        if (btnUji) btnUji.disabled = false;
+        if (btnStop) btnStop.style.display = 'none';
+        return;
       }
 
       if (thumbnailFallbackCount > 0 && !_backendDriveProxyAvailable) {
@@ -12020,6 +12287,10 @@ Kembalikan HANYA objek JSON valid sesuai skema.`;
       let errorCount = 0;
 
       for (let i = 0; i < preparedItems.length; i++) {
+        if (_koreksiAiAbortFlag) {
+          logEl.innerText += `\n⏹️ Proses dihentikan oleh Guru di siswa ke-${i + 1}. Draf yang sudah selesai tetap aman di tabel bawah.\n`;
+          break;
+        }
         const item = preparedItems[i];
         progressText.innerText = `Fase 2/2: Menilai [${i+1}/${preparedItems.length}] ${item.namaSiswa}...`;
         logEl.innerText += `[${i+1}/${preparedItems.length}] Menilai ${item.namaSiswa}... `;
@@ -12207,7 +12478,8 @@ Kembalikan HANYA objek JSON valid sesuai skema.`;
           logEl.scrollTop = logEl.scrollHeight;
         }
 
-        if (i < preparedItems.length - 1) {
+        saveCheckpointDraftAI();
+        if (i < preparedItems.length - 1 && !_koreksiAiAbortFlag) {
           await new Promise(resolve => setTimeout(resolve, 1500));
         }
       }
@@ -12217,17 +12489,22 @@ Kembalikan HANYA objek JSON valid sesuai skema.`;
       const validCount = currentAiEvaluationDrafts.filter(d => !d.isError).length;
 
       if (currentAiEvaluationDrafts.length > 0) {
-        if (autoSaveEnabled && validCount > 0) {
+        if (_koreksiAiAbortFlag) {
+          progressText.innerHTML = `⏹️ <b>Proses dihentikan oleh Guru!</b> (${validCount} nilai sudah terkumpul di tabel pratinjau & tersimpan di checkpoint lokal).`;
+        } else if (autoSaveEnabled && validCount > 0 && !(sampleLimit > 0)) {
           progressText.innerText = `Menyimpan ${validCount} nilai valid secara otomatis ke database LMS...`;
           await simpanHasilAiKeDatabase();
         } else {
-          progressText.innerHTML = `✅ <b>Koreksi AI selesai!</b> (${validCount} berhasil${errorCount > 0 ? `, <span style="color:#dc2626;">${errorCount} gagal — bisa diulangi 1-klik</span>` : ''})<br><small style="color:#0284c7;">Tinjau rincian skor per-soal, rubrik, & plagiasi di tabel bawah, lalu klik <b>💾 Simpan Semua Nilai Valid ke Database LMS</b>.</small>`;
+          let sampleTag = sampleLimit > 0 ? ` [Mode Uji ${sampleLimit} Siswa]` : '';
+          progressText.innerHTML = `✅ <b>Koreksi AI selesai${sampleTag}!</b> (${validCount} berhasil${errorCount > 0 ? `, <span style="color:#dc2626;">${errorCount} gagal — bisa diulangi 1-klik</span>` : ''})<br><small style="color:#0284c7;">Tinjau hasil di tabel bawah, lalu klik <b>💾 Simpan Semua Nilai Valid ke Database LMS</b>.</small>`;
         }
       } else {
         progressText.innerText = "Tidak ada tugas siswa yang cocok untuk dievaluasi.";
       }
 
       btn.disabled = false;
+      if (btnUji) btnUji.disabled = false;
+      if (btnStop) btnStop.style.display = 'none';
     }
   </script>
 </body>
