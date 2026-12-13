@@ -10366,30 +10366,37 @@ PESAN / INSTRUKSI BARU DARI GURU:
       return null;
     }
 
+    let _stickyWorkingGeminiModel = { preset: '', model: '' };
+
     async function callGeminiAPI(apiKey, promptText, onWaitNotify = null, inlineData = null, options = {}) {
       const preset = options.modelPreset || getSelectedGeminiModelPreset();
       const modelPresets = {
         pro: [
           'gemini-2.5-pro',
           'gemini-2.5-flash',
-          'gemini-2.0-flash',
-          'gemini-flash-latest'
+          'gemini-flash-latest',
+          'gemini-2.0-flash'
         ],
         auto_smart: [
           'gemini-2.5-flash',
-          'gemini-2.0-flash',
+          'gemini-flash-latest',
           'gemini-2.5-flash-lite',
-          'gemini-flash-latest'
+          'gemini-2.0-flash'
         ],
         fast: [
           'gemini-2.5-flash-lite',
-          'gemini-2.0-flash-lite',
-          'gemini-2.0-flash',
           'gemini-flash-lite-latest',
-          'gemini-flash-latest'
+          'gemini-flash-latest',
+          'gemini-2.0-flash-lite',
+          'gemini-2.0-flash'
         ]
       };
-      const models = modelPresets[preset] || modelPresets.auto_smart;
+      let models = [...(modelPresets[preset] || modelPresets.auto_smart)];
+
+      // Sticky model: prioritaskan model terakhir yang terbukti sukses & cepat pada preset ini agar tidak mengulang model 429/404 di tiap siswa!
+      if (_stickyWorkingGeminiModel.preset === preset && _stickyWorkingGeminiModel.model && models.includes(_stickyWorkingGeminiModel.model)) {
+        models = [_stickyWorkingGeminiModel.model, ...models.filter(x => x !== _stickyWorkingGeminiModel.model)];
+      }
 
       let lastErrText = "";
 
@@ -10406,12 +10413,16 @@ PESAN / INSTRUKSI BARU DARI GURU:
         }
       }
 
-      const buildPayload = (includeSchema) => {
+      const buildPayload = (modelName, includeSchema, includeThinking) => {
         const genConfig = {
           temperature: options.temperature !== undefined ? options.temperature : 0.15,
           topP: 0.9,
           maxOutputTokens: options.maxOutputTokens || 4096
         };
+        // Batasi thinkingBudget pada Gemini 2.5 agar tetap cerdas tetapi 3-4x lebih cepat (tidak bertele-tele 30+ detik)
+        if (includeThinking && /^gemini-2\.5-flash/i.test(modelName)) {
+          genConfig.thinkingConfig = { thinkingBudget: preset === 'fast' ? 0 : 512 };
+        }
         if (options.expectJson) {
           genConfig.responseMimeType = "application/json";
           if (includeSchema && options.responseSchema) {
@@ -10428,10 +10439,19 @@ PESAN / INSTRUKSI BARU DARI GURU:
         return bodyObj;
       };
 
+      const fetchWithAbortTimeout = async (url, initObj, timeoutMs = 40000) => {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), timeoutMs);
+        try {
+          return await fetch(url, { ...initObj, signal: controller.signal });
+        } finally {
+          clearTimeout(timer);
+        }
+      };
+
       const extractFinalText = (data) => {
         const respParts = data?.candidates?.[0]?.content?.parts;
         if (!Array.isArray(respParts)) return "";
-        // Abaikan part internal "thought" dari model Gemini 2.5 thinking agar JSON/jawaban tetap bersih
         const nonThought = respParts.filter(p => !p.thought && typeof p.text === 'string').map(p => p.text).join('');
         if (nonThought.trim()) return nonThought;
         return respParts.map(p => p.text || '').join('');
@@ -10440,19 +10460,20 @@ PESAN / INSTRUKSI BARU DARI GURU:
       for (let pass = 0; pass < 3; pass++) {
         for (let m of models) {
           try {
-            let res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent?key=${apiKey}`, {
+            let url = `https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent?key=${apiKey}`;
+            let res = await fetchWithAbortTimeout(url, {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify(buildPayload(true))
-            });
+              body: JSON.stringify(buildPayload(m, true, true))
+            }, 40000);
 
-            // Jika model tertentu menolak responseSchema (HTTP 400), coba ulang tanpa schema namun tetap JSON mode
-            if (res.status === 400 && options.expectJson && options.responseSchema) {
-              res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent?key=${apiKey}`, {
+            // Jika model menolak thinkingConfig atau responseSchema (HTTP 400), coba ulang tanpa opsi tersebut namun tetap JSON mode
+            if (res.status === 400) {
+              res = await fetchWithAbortTimeout(url, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(buildPayload(false))
-              });
+                body: JSON.stringify(buildPayload(m, false, false))
+              }, 40000);
             }
 
             if (res.ok) {
@@ -10460,11 +10481,13 @@ PESAN / INSTRUKSI BARU DARI GURU:
               const text = extractFinalText(data);
               if (text && text.trim()) {
                 window._lastGeminiModelUsed = m;
+                _stickyWorkingGeminiModel = { preset, model: m };
                 return text;
               }
               lastErrText = `Model ${m} mengembalikan respons kosong`;
             } else if (res.status === 429) {
               lastErrText = `Model ${m} status 429 (Rate Limit)`;
+              if (_stickyWorkingGeminiModel.model === m) _stickyWorkingGeminiModel = { preset: '', model: '' };
               continue;
             } else if (res.status === 404) {
               lastErrText = `Model ${m} tidak tersedia (404)`;
@@ -10474,12 +10497,12 @@ PESAN / INSTRUKSI BARU DARI GURU:
               lastErrText = `Model ${m} status ${res.status}: ${errText.substring(0, 120)}`;
             }
           } catch(e) {
-            lastErrText = e.message;
+            lastErrText = e.name === 'AbortError' ? `Model ${m} timeout (>40 detik)` : e.message;
           }
         }
 
         if (pass < 2) {
-          if (onWaitNotify) onWaitNotify(`⏳ Menyesuaikan rotasi model AI (Rate limit 429), istirahat 6 detik...`);
+          if (onWaitNotify) onWaitNotify(`⏳ Menyesuaikan rotasi model AI (${lastErrText || 'Rate limit 429'}), istirahat 6 detik...`);
           await new Promise(r => setTimeout(r, 6000));
         }
       }
@@ -10587,22 +10610,25 @@ PESAN / INSTRUKSI BARU DARI GURU:
       return s;
     }
 
-    function analyzeBatchPlagiarism(preparedItems, allLogSameMateri, soalGuruText = "") {
+    function analyzeBatchPlagiarism(preparedItems, allLogSameMateri, templateTextToExclude = "", koreksiMode = "soal") {
       const norm = (s) => (s || "").toString().toLowerCase().replace(/[^a-z0-9]/g, '').trim();
-      const soalTokens = cleanTextForPlagiarism(soalGuruText);
-      const soalShingles = buildShinglesSet(soalTokens, 4);
+      const templateTokens = cleanTextForPlagiarism(templateTextToExclude);
+      const templateShingles = buildShinglesSet(templateTokens, 4);
 
       // Kumpulkan seluruh referensi siswa pada materi yang sama (termasuk siswa lama yang sudah dinilai / punya teks cache atau metadata DOCX)
       let allRefs = [];
       const seenRefUsers = new Set();
 
       preparedItems.forEach(p => {
-        const uKey = norm(p.username) || norm(p.nama);
-        seenRefUsers.add(uKey);
+        const uKey = norm(p.usernameSiswa || p.username) || norm(p.namaSiswa || p.nama);
+        const nKey = norm(p.namaSiswa || p.nama);
+        if (uKey) seenRefUsers.add(uKey);
+        if (nKey) seenRefUsers.add(nKey);
         allRefs.push({
           userKey: uKey,
-          nama: p.nama,
-          kelas: p.kelas,
+          nameKey: nKey,
+          nama: p.namaSiswa || p.nama || "Siswa",
+          kelas: p.kelasSiswa || p.kelas || "",
           uploadTime: p.uploadTimeMs,
           uploadOrder: p.uploadOrder,
           text: p.parsedText || "",
@@ -10612,19 +10638,23 @@ PESAN / INSTRUKSI BARU DARI GURU:
       });
 
       (Array.isArray(allLogSameMateri) ? allLogSameMateri : []).forEach(t => {
-        const uKey = norm(getVal(t, ['username', 'nisn'])) || norm(getVal(t, ['nama', 'namalengkap', 'namasiswa']));
-        if (!uKey || seenRefUsers.has(uKey)) return;
-        seenRefUsers.add(uKey);
+        const uKey = norm(getVal(t, ['username', 'nisn']));
+        const nKey = norm(getVal(t, ['nama', 'namalengkap', 'namasiswa']));
+        const effKey = uKey || nKey;
+        if (!effKey || (uKey && seenRefUsers.has(uKey)) || (nKey && seenRefUsers.has(nKey))) return;
+        if (uKey) seenRefUsers.add(uKey);
+        if (nKey) seenRefUsers.add(nKey);
         let tMeta = {};
         try {
           let rawM = getVal(t, ['metadata']);
           if (rawM && typeof rawM === 'string') tMeta = JSON.parse(rawM);
         } catch(e) {}
         allRefs.push({
-          userKey: uKey,
-          nama: getVal(t, ['nama', 'namalengkap', 'namasiswa']) || uKey,
+          userKey: effKey,
+          nameKey: nKey,
+          nama: getVal(t, ['nama', 'namalengkap', 'namasiswa']) || effKey,
           kelas: getVal(t, ['kelas', 'tingkat', 'rombel']) || "",
-          uploadTime: parseDateTimestamp(getVal(t, ['waktu', 'timestamp', 'tanggal'])),
+          uploadTime: parseDateTimestamp(extractWaktuFromLogRow(t)),
           uploadOrder: 0,
           text: t._parsedText || "",
           pembuatAsli: getVal(t, ['pembuat_asli', 'pembuatasli']) || tMeta.pembuat_asli || "",
@@ -10633,14 +10663,18 @@ PESAN / INSTRUKSI BARU DARI GURU:
       });
 
       preparedItems.forEach(item => {
-        const myKey = norm(item.username) || norm(item.nama);
+        const myKey = norm(item.usernameSiswa || item.username) || norm(item.namaSiswa || item.nama);
+        const myNameKey = norm(item.namaSiswa || item.nama);
         const myAuthor = normalizeMetaAuthor((item.docxMeta && item.docxMeta.pembuat_asli) || (item.docxDetails && item.docxDetails.coreMeta && item.docxDetails.coreMeta.pembuat_asli) || getVal(item.rawTask, ['pembuat_asli', 'pembuatasli']));
         const myCreated = ((item.docxMeta && item.docxMeta.pertama_dibuat) || (item.docxDetails && item.docxDetails.coreMeta && item.docxDetails.coreMeta.pertama_dibuat) || getVal(item.rawTask, ['pertama_dibuat', 'pertamadibuat']) || "").toString().trim();
 
-        let bestMatch = { pct: 0, nama: "", kelas: "", snippet: "", relation: "", metaDuplicate: false, metaReason: "" };
+        let bestMatch = { pct: 0, effectiveScore: 0, nama: "", kelas: "", snippet: "", relation: "", metaDuplicate: false, metaReason: "" };
 
         for (let peer of allRefs) {
-          if (peer.userKey === myKey) continue;
+          // Jangan pernah membandingkan siswa dengan dirinya sendiri!
+          if ((myKey && peer.userKey && peer.userKey === myKey) || (myNameKey && peer.nameKey && peer.nameKey === myNameKey)) {
+            continue;
+          }
 
           // 1. Cek duplikasi metadata file DOCX (waktu dibuat identik sampai menit/detik yang sama!)
           const peerAuthor = normalizeMetaAuthor(peer.pembuatAsli);
@@ -10652,14 +10686,16 @@ PESAN / INSTRUKSI BARU DARI GURU:
             metaReason = `Waktu pembuatan file DOCX identik (${myCreated})${myAuthor && myAuthor === peerAuthor ? ` & pembuat asli sama (${peer.pembuatAsli})` : ""}`;
           }
 
-          // 2. Cek kemiripan teks seluruh dokumen
+          // 2. Cek kemiripan teks seluruh dokumen (mengecualikan naskah soal/File Master agar praktik ketik template tidak false positive!)
           let sim = { pct: 0, snippet: "" };
           if (item.parsedText && peer.text) {
-            sim = computeTextSimilarityMetrics(item.parsedText, peer.text, soalShingles);
+            sim = computeTextSimilarityMetrics(item.parsedText, peer.text, templateShingles);
           }
 
-          const effectiveScore = isMetaDup ? Math.max(sim.pct, 92) : sim.pct;
-          if (effectiveScore > bestMatch.pct || (isMetaDup && !bestMatch.metaDuplicate)) {
+          // Pada Mode 2 (Praktik Mengetik File Master), semua siswa memang wajib mengetik naskah yang sama.
+          // Karena itu, teks murni baru dianggap mencurigakan bila >= 92% identik (termasuk typo/teks di luar master) atau metadata DOCX identik!
+          const effectiveScore = isMetaDup ? Math.max(sim.pct, 95) : sim.pct;
+          if (effectiveScore > bestMatch.effectiveScore || (isMetaDup && !bestMatch.metaDuplicate)) {
             let rel = (peer.uploadTime && item.uploadTimeMs && peer.uploadTime < item.uploadTimeMs)
               ? "diunggah lebih dulu"
               : (peer.uploadTime && item.uploadTimeMs && peer.uploadTime > item.uploadTimeMs ? "diunggah setelahnya" : "pada materi sama");
@@ -10678,12 +10714,15 @@ PESAN / INSTRUKSI BARU DARI GURU:
 
         let severity = "aman";
         let summaryBadge = "✅ Mandiri";
-        if (bestMatch.metaDuplicate || bestMatch.pct >= 70) {
+        const highThreshold = koreksiMode === 'praktik' ? 92 : 70;
+        const warnThreshold = koreksiMode === 'praktik' ? 82 : 45;
+
+        if (bestMatch.metaDuplicate || bestMatch.pct >= highThreshold) {
           severity = "tinggi";
           summaryBadge = bestMatch.metaDuplicate
             ? `⚠️ DUPLIKAT FILE (Metadata Identik${bestMatch.pct > 0 ? ` • Teks ${bestMatch.pct}% mirip` : ""}): milik ${bestMatch.nama}${bestMatch.kelas ? ` (${bestMatch.kelas})` : ""} [${bestMatch.relation}]`
             : `⚠️ MIRIP TINGGI (${bestMatch.pct}%): dengan ${bestMatch.nama}${bestMatch.kelas ? ` (${bestMatch.kelas})` : ""} [${bestMatch.relation}]`;
-        } else if (bestMatch.pct >= 45) {
+        } else if (bestMatch.pct >= warnThreshold) {
           severity = "waspada";
           summaryBadge = `⚠️ Mirip Sedang (${bestMatch.pct}%): dengan ${bestMatch.nama}${bestMatch.kelas ? ` (${bestMatch.kelas})` : ""} [${bestMatch.relation}]`;
         }
@@ -11160,9 +11199,14 @@ Kembalikan HANYA objek JSON valid sesuai skema.`;
         };
       } else {
         // MODE 2: PRAKTIK PENGETIKAN DOKUMEN (TERMASUK BORDER, SHADING, TABEL & VISUAL MASTER)
-        const hasMasterVisuals = Array.isArray(masterVisualAttachments) && masterVisualAttachments.length > 0;
+        // Optimasi kecepatan: jika siswa mengunggah DOCX lengkap (XML border/shading + teks sudah terbaca) DAN Blueprint Visual Master sudah terpelajari,
+        // tidak perlu mengunggah ulang gambar JPEG Master besar di tiap siswa (3-4x lebih cepat & hemat TPM!).
+        // Gambar Master tetap dikirim penuh bila siswa mengunggah PDF/foto visual atau Blueprint Master belum ada.
+        const studentHasRichDocxXml = !!(docxDetails && docxDetails.fullText && docxDetails.fullText.length >= 30 && (!attachments || attachments.length === 0));
+        const hasLearnedBlueprint = !!(masterDocxData && masterDocxData.visualBlueprint && masterDocxData.visualBlueprint.length > 80);
+        const shouldAttachMasterImages = Array.isArray(masterVisualAttachments) && masterVisualAttachments.length > 0 && (!studentHasRichDocxXml || !hasLearnedBlueprint);
+        const hasMasterVisuals = shouldAttachMasterImages;
         if (hasMasterVisuals) {
-          // Sertakan gambar visual File Master Guru di urutan awal agar AI Vision bisa membandingkan 1-ke-1 secara visual
           finalAttachments = [...masterVisualAttachments, ...finalAttachments];
         }
 
@@ -11741,7 +11785,10 @@ Kembalikan HANYA objek JSON valid sesuai skema.`;
 
       // Jalankan Mesin Deteksi Plagiasi Hibrida lintas seluruh kelas sebelum mulai koreksi AI
       progressText.innerText = `Menganalisis kemiripan & duplikasi dokumen lintas ${preparedItems.length} siswa...`;
-      analyzeBatchPlagiarism(preparedItems, allMatchingTugas, soalGuru);
+      const templateExcludeText = koreksiMode === 'praktik'
+        ? (masterDocxData && masterDocxData.fullText ? masterDocxData.fullText : '')
+        : soalGuru;
+      analyzeBatchPlagiarism(preparedItems, allMatchingTugas, templateExcludeText, koreksiMode);
       const plagiasiAlertCount = preparedItems.filter(p => p.plagiarismInfo && p.plagiarismInfo.severity !== 'aman').length;
       logEl.innerText += `🔎 Analisis Plagiasi Hibrida selesai: ${plagiasiAlertCount > 0 ? `ditemukan ${plagiasiAlertCount} indikasi kemiripan/duplikasi file.` : "tidak ada indikasi plagiasi antar siswa."}\n\n`;
 
