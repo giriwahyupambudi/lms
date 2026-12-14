@@ -1011,7 +1011,10 @@
             <h1>Rekap Kehadiran</h1>
             <p style="color: var(--text-muted); font-size: 0.9rem; margin-top: 4px;">Lihat rekap absensi bulanan siswa.</p>
           </div>
-          <button class="btn btn-primary" onclick="downloadRekapAbsen()"><i data-lucide="download"></i> Download XLSX</button>
+          <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+            <button class="btn btn-outline" onclick="downloadRekapAbsen()"><i data-lucide="download"></i> Download XLSX (Filter Ini)</button>
+            <button class="btn btn-primary" onclick="downloadRekapAbsenSemua()"><i data-lucide="file-spreadsheet"></i> Download Semua Kelas & Bulan (XLSX)</button>
+          </div>
         </div>
         <div class="card">
           <div class="filter-bar" style="display: flex; gap: 1rem; align-items: flex-end; flex-wrap: wrap;">
@@ -8233,6 +8236,265 @@
       let table = document.getElementById("rekapAbsenTableBody").parentElement;
       let wb = XLSX.utils.table_to_book(table, {sheet: "Rekap Absen"});
       XLSX.writeFile(wb, `Rekap_Absen_${selKelas}_${selBulan}.xlsx`);
+    }
+
+    function classifyAbsenStatus(st) {
+      if (!st) return null;
+      const stLower = st.toString().trim().toLowerCase();
+      if (stLower === "hadir") return "Hadir";
+      if (stLower === "sakit") return "Sakit";
+      if (stLower === "izin" || stLower === "ijin") return "Izin";
+      if (stLower === "alpa" || stLower === "alpha") return "Alpa";
+      if (stLower === "telat" || stLower === "terlambat") return "Telat";
+      if (stLower === "bolos") return "Bolos";
+      if (stLower.includes("wearpack")) return "Tidak Memakai Wearpack";
+      return null;
+    }
+
+    async function downloadRekapAbsenSemua() {
+      if (typeof XLSX === 'undefined') {
+        if (typeof showOverlay === 'function') showOverlay("Memuat library Excel...", 2000);
+        await ensureXlsxLoaded();
+        if (typeof hideOverlay === 'function') hideOverlay();
+        if (typeof XLSX === 'undefined') {
+          alert("Library excel belum dimuat, silakan periksa koneksi internet.");
+          return;
+        }
+      }
+
+      if (!Array.isArray(dataUser) || dataUser.length === 0) {
+        alert("Data siswa belum tersedia.");
+        return;
+      }
+
+      const norm = (s) => (s || "").toString().toLowerCase().replace(/[^a-z0-9]/g, '').trim();
+      const roundPct = (num, den) => den > 0 ? Number(((num / den) * 100).toFixed(1)) : 0;
+
+      // 1. Kumpulkan semua tanggal unik (hari masuk kelas) per kelas dan per (kelas, bulan) dari dataAbsen
+      const classDatesMap = new Map(); // kelasNorm -> Set(YYYY-MM-DD)
+      const classMonthDatesMap = new Map(); // kelasNorm -> Map(YYYY-MM -> Set(YYYY-MM-DD))
+      const allMonthsSet = new Set();
+      const absenByClass = new Map(); // kelasNorm -> array of { tgl, monthKey, nisnNorm, namaNorm, status }
+
+      (dataAbsen || []).forEach(a => {
+        const kelasRaw = (getVal(a, ['kelas']) || "").toString().trim();
+        const kelasNorm = norm(kelasRaw);
+        if (!kelasNorm) return;
+
+        const tgl = getAbsenEffectiveDate(a);
+        if (!tgl || !/^\d{4}-\d{2}-\d{2}/.test(tgl)) return;
+        const dateKey = tgl.slice(0, 10);
+        const monthKey = dateKey.slice(0, 7);
+
+        allMonthsSet.add(monthKey);
+
+        if (!classDatesMap.has(kelasNorm)) classDatesMap.set(kelasNorm, new Set());
+        classDatesMap.get(kelasNorm).add(dateKey);
+
+        if (!classMonthDatesMap.has(kelasNorm)) classMonthDatesMap.set(kelasNorm, new Map());
+        const mMap = classMonthDatesMap.get(kelasNorm);
+        if (!mMap.has(monthKey)) mMap.set(monthKey, new Set());
+        mMap.get(monthKey).add(dateKey);
+
+        if (!absenByClass.has(kelasNorm)) absenByClass.set(kelasNorm, []);
+        absenByClass.get(kelasNorm).push({
+          dateKey,
+          monthKey,
+          nisnNorm: norm(getVal(a, ['nisn', 'username'])),
+          namaNorm: norm(getVal(a, ['nama', 'namalengkap', 'namasiswa'])),
+          status: getVal(a, ['status']) || "Hadir"
+        });
+      });
+
+      // 2. Kelompokkan siswa per kelas
+      const studentsByClass = new Map(); // kelasNorm -> { label, students: [] }
+      dataUser.forEach(u => {
+        const role = (getVal(u, ['role', 'peran']) || "").toString().trim().toLowerCase();
+        if (role === "admin") return;
+        const kelasLabel = (getVal(u, ['kelas', 'tingkat']) || "").toString().trim();
+        const kelasNorm = norm(kelasLabel);
+        if (!kelasNorm) return;
+
+        if (!studentsByClass.has(kelasNorm)) {
+          studentsByClass.set(kelasNorm, { label: kelasLabel, students: [] });
+        }
+        studentsByClass.get(kelasNorm).students.push(u);
+      });
+
+      const sortedClasses = Array.from(studentsByClass.entries()).sort((a, b) =>
+        a[1].label.localeCompare(b[1].label, 'id', { numeric: true })
+      );
+      const sortedMonths = Array.from(allMonthsSet).sort();
+
+      if (sortedClasses.length === 0) {
+        alert("Tidak ada data siswa yang bisa direkap.");
+        return;
+      }
+
+      const emptyCount = () => ({
+        "Hadir": 0, "Sakit": 0, "Izin": 0, "Alpa": 0, "Telat": 0, "Bolos": 0, "Tidak Memakai Wearpack": 0
+      });
+
+      // Sheet 1: Rekap Total Semua Kelas (semua bulan digabung)
+      const aoaTotal = [[
+        "No", "Kelas", "NISN", "Nama Lengkap", "Hari Masuk Kelas",
+        "H (Hadir)", "S (Sakit)", "I (Izin)", "A (Alpa)", "T (Telat)", "B (Bolos)", "W (Wearpack)",
+        "Total Hadir Fisik (H+T+W)", "% Hadir Fisik", "% Hadir Murni (H)"
+      ]];
+
+      // Sheet 2: Rekap Per Bulan (semua kelas, semua bulan yang memiliki pertemuan)
+      const aoaBulan = [[
+        "No", "Bulan", "Kelas", "NISN", "Nama Lengkap", "Hari Masuk Kelas (Bulan)",
+        "H (Hadir)", "S (Sakit)", "I (Izin)", "A (Alpa)", "T (Telat)", "B (Bolos)", "W (Wearpack)",
+        "Total Hadir Fisik (H+T+W)", "% Hadir Fisik", "% Hadir Murni (H)"
+      ]];
+
+      // Sheet 3: Ringkasan Per Kelas
+      const aoaRingkasan = [[
+        "No", "Kelas", "Jumlah Siswa", "Total Hari Masuk Kelas",
+        "Rata-rata % Hadir Fisik", "Rata-rata % Hadir Murni (H)"
+      ]];
+
+      let noTotal = 1;
+      let noBulan = 1;
+      let noKelas = 1;
+
+      sortedClasses.forEach(([kelasNorm, classInfo]) => {
+        const kelasLabel = classInfo.label;
+        const students = classInfo.students.slice().sort((a, b) => {
+          const na = (getVal(a, ['nama', 'namalengkap']) || "").toString().toUpperCase();
+          const nb = (getVal(b, ['nama', 'namalengkap']) || "").toString().toUpperCase();
+          return na.localeCompare(nb);
+        });
+
+        const totalHariMasukKelas = classDatesMap.has(kelasNorm) ? classDatesMap.get(kelasNorm).size : 0;
+        const classRecords = absenByClass.get(kelasNorm) || [];
+        const monthDatesMap = classMonthDatesMap.get(kelasNorm) || new Map();
+
+        let sumPctFisikKelas = 0;
+        let sumPctMurniKelas = 0;
+
+        students.forEach(u => {
+          const nisn = (getVal(u, ['username', 'nisn']) || "").toString().trim();
+          const nama = (getVal(u, ['nama', 'namalengkap']) || "-").toString().trim();
+          const sNisnNorm = norm(nisn);
+          const sNamaNorm = norm(nama);
+
+          // Deduplikasi per tanggal (record terakhir pada tanggal yang sama menang)
+          const dateStatusMap = new Map();
+          classRecords.forEach(r => {
+            const matchNisn = sNisnNorm !== "" && r.nisnNorm === sNisnNorm;
+            const matchNama = sNamaNorm !== "" && r.namaNorm === sNamaNorm;
+            if (matchNisn || matchNama) {
+              dateStatusMap.set(r.dateKey, r.status);
+            }
+          });
+
+          const totalCount = emptyCount();
+          const monthCounts = new Map(); // monthKey -> countObj
+
+          dateStatusMap.forEach((st, dateKey) => {
+            const cat = classifyAbsenStatus(st);
+            if (!cat) return;
+            totalCount[cat]++;
+
+            const mKey = dateKey.slice(0, 7);
+            if (!monthCounts.has(mKey)) monthCounts.set(mKey, emptyCount());
+            monthCounts.get(mKey)[cat]++;
+          });
+
+          const hadirFisik = totalCount["Hadir"] + totalCount["Telat"] + totalCount["Tidak Memakai Wearpack"];
+          const pctFisik = roundPct(hadirFisik, totalHariMasukKelas);
+          const pctMurni = roundPct(totalCount["Hadir"], totalHariMasukKelas);
+
+          sumPctFisikKelas += pctFisik;
+          sumPctMurniKelas += pctMurni;
+
+          aoaTotal.push([
+            noTotal++,
+            kelasLabel,
+            nisn || "-",
+            nama,
+            totalHariMasukKelas,
+            totalCount["Hadir"],
+            totalCount["Sakit"],
+            totalCount["Izin"],
+            totalCount["Alpa"],
+            totalCount["Telat"],
+            totalCount["Bolos"],
+            totalCount["Tidak Memakai Wearpack"],
+            hadirFisik,
+            pctFisik,
+            pctMurni
+          ]);
+
+          // Rincian per bulan untuk bulan-bulan di mana kelas ini ada pertemuan
+          sortedMonths.forEach(mKey => {
+            const hariBulan = monthDatesMap.has(mKey) ? monthDatesMap.get(mKey).size : 0;
+            if (hariBulan === 0) return;
+            const mc = monthCounts.get(mKey) || emptyCount();
+            const mHadirFisik = mc["Hadir"] + mc["Telat"] + mc["Tidak Memakai Wearpack"];
+            aoaBulan.push([
+              noBulan++,
+              mKey,
+              kelasLabel,
+              nisn || "-",
+              nama,
+              hariBulan,
+              mc["Hadir"],
+              mc["Sakit"],
+              mc["Izin"],
+              mc["Alpa"],
+              mc["Telat"],
+              mc["Bolos"],
+              mc["Tidak Memakai Wearpack"],
+              mHadirFisik,
+              roundPct(mHadirFisik, hariBulan),
+              roundPct(mc["Hadir"], hariBulan)
+            ]);
+          });
+        });
+
+        const avgFisik = students.length > 0 ? Number((sumPctFisikKelas / students.length).toFixed(1)) : 0;
+        const avgMurni = students.length > 0 ? Number((sumPctMurniKelas / students.length).toFixed(1)) : 0;
+        aoaRingkasan.push([
+          noKelas++,
+          kelasLabel,
+          students.length,
+          totalHariMasukKelas,
+          avgFisik,
+          avgMurni
+        ]);
+      });
+
+      const wb = XLSX.utils.book_new();
+
+      const wsTotal = XLSX.utils.aoa_to_sheet(aoaTotal);
+      wsTotal['!cols'] = [
+        { wch: 5 }, { wch: 14 }, { wch: 15 }, { wch: 28 }, { wch: 16 },
+        { wch: 10 }, { wch: 10 }, { wch: 10 }, { wch: 10 }, { wch: 10 }, { wch: 10 }, { wch: 12 },
+        { wch: 22 }, { wch: 14 }, { wch: 16 }
+      ];
+      XLSX.utils.book_append_sheet(wb, wsTotal, "Rekap Total Semua Kelas");
+
+      const wsRingkasan = XLSX.utils.aoa_to_sheet(aoaRingkasan);
+      wsRingkasan['!cols'] = [
+        { wch: 5 }, { wch: 16 }, { wch: 14 }, { wch: 22 }, { wch: 22 }, { wch: 24 }
+      ];
+      XLSX.utils.book_append_sheet(wb, wsRingkasan, "Ringkasan Per Kelas");
+
+      if (aoaBulan.length > 1) {
+        const wsBulan = XLSX.utils.aoa_to_sheet(aoaBulan);
+        wsBulan['!cols'] = [
+          { wch: 5 }, { wch: 10 }, { wch: 14 }, { wch: 15 }, { wch: 28 }, { wch: 22 },
+          { wch: 10 }, { wch: 10 }, { wch: 10 }, { wch: 10 }, { wch: 10 }, { wch: 10 }, { wch: 12 },
+          { wch: 22 }, { wch: 14 }, { wch: 16 }
+        ];
+        XLSX.utils.book_append_sheet(wb, wsBulan, "Rekap Per Bulan");
+      }
+
+      const tglStr = new Date().toISOString().slice(0, 10);
+      XLSX.writeFile(wb, `Rekap_Persentase_Absen_Semua_Kelas_${tglStr}.xlsx`);
     }
 
     // Removed Jurnal JS Functions
