@@ -230,6 +230,7 @@
     <button class="nav-item" id="tabRekapAbsenD" onclick="showTab('rekapAbsen')"><i data-lucide="calendar-check"></i> Rekap Absen</button>
     <button class="nav-item" id="tabRankingD" onclick="showTab('ranking')"><i data-lucide="award"></i> Peringkat</button>
     <button class="nav-item" id="tabRekapD" onclick="showTab('rekap')"><i data-lucide="clipboard-list"></i> Rekap Nilai</button>
+    <button class="nav-item" id="tabKalkulatorD" onclick="showTab('kalkulator')"><i data-lucide="calculator"></i> Kalkulator Nilai</button>
     <button class="nav-item" id="tabUsersD" onclick="showTab('users')"><i data-lucide="users"></i> Pengguna</button>
     <button class="nav-item" id="tabGuruD" onclick="showTab('guru')"><i data-lucide="shield-alert"></i> Kelola Guru</button>
     <button class="nav-item" id="tabSettingsD" onclick="showTab('settings')"><i data-lucide="settings"></i> Pengaturan</button>
@@ -247,6 +248,7 @@
     <button class="nav-item" id="tabTugas" onclick="showTab('tugas')"><i data-lucide="file-text"></i> Tugas</button>
     <button class="nav-item" id="tabRanking" onclick="showTab('ranking')"><i data-lucide="award"></i> Peringkat</button>
     <button class="nav-item" id="tabRekap" onclick="showTab('rekap')"><i data-lucide="clipboard-list"></i> Rekap</button>
+    <button class="nav-item" id="tabKalkulator" onclick="showTab('kalkulator')"><i data-lucide="calculator"></i> Kalkulator</button>
   </nav>
 
   <main class="main-content">
@@ -1222,6 +1224,147 @@
         </div>
       </section>
 
+      <!-- ================= SECTION: KALKULATOR NILAI KD ================= -->
+      <section id="kalkulatorSection" style="display:none">
+        <div class="header-section">
+          <div>
+            <h1>Kalkulator Nilai KD</h1>
+            <p style="color: var(--text-muted); font-size: 0.9rem; margin-top: 4px;">Kelompokkan materi ke dalam 3 KD dan atur pengurangan nilai berbasis persentase (%) urutan maju &amp; durasi dalam 1 halaman.</p>
+          </div>
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <button class="btn btn-outline" onclick="resetKalkulatorConfig()"><i data-lucide="rotate-ccw"></i> Reset Pengaturan</button>
+            <button class="btn btn-primary" onclick="downloadKalkulatorNilaiXlsx()"><i data-lucide="download"></i> Download Excel (XLSX)</button>
+          </div>
+        </div>
+
+        <!-- Filter & Aturan Pengurangan (%) -->
+        <div class="card" style="margin-bottom: 16px;">
+          <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; align-items: end;">
+            <div class="form-group" style="margin-bottom:0;">
+              <label>Pilih Tingkat</label>
+              <select class="form-control" id="calcTingkat" onchange="onKalkulatorTingkatChange()"></select>
+            </div>
+            <div class="form-group" style="margin-bottom:0;">
+              <label>Filter Kelas</label>
+              <select class="form-control" id="calcKelas" onchange="renderKalkulatorNilai()">
+                <option value="">Semua Kelas di Tingkat Ini</option>
+              </select>
+            </div>
+            <div class="form-group" style="margin-bottom:0;">
+              <label>Cari Nama / NISN</label>
+              <input type="text" class="form-control" id="calcSearch" placeholder="Ketik nama / NISN..." oninput="renderKalkulatorNilai()">
+            </div>
+            <div class="form-group" style="margin-bottom:0;">
+              <label>KKM</label>
+              <input type="number" class="form-control" id="calcKkm" value="75" min="0" max="100" oninput="saveKalkulatorConfig(); renderKalkulatorNilai();">
+            </div>
+          </div>
+
+          <div style="margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--border-color); display:grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px;">
+            <!-- Pengurangan Urutan Maju (%) -->
+            <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; padding:12px 14px;">
+              <div style="font-weight:700; font-size:0.9rem; color:#1e293b; margin-bottom:10px; display:flex; align-items:center; gap:6px;">
+                <i data-lucide="list-ordered" style="width:16px; height:16px; color:#2563eb;"></i> Pengurangan Urutan Maju (%)
+              </div>
+              <div style="display:grid; grid-template-columns: repeat(3, 1fr); gap:8px;">
+                <div>
+                  <label style="font-size:0.75rem; color:var(--text-muted); display:block; margin-bottom:4px;">Bebas s.d. Urutan</label>
+                  <input type="number" class="form-control" id="calcUrutanFree" value="10" min="0" oninput="saveKalkulatorConfig(); renderKalkulatorNilai();">
+                </div>
+                <div>
+                  <label style="font-size:0.75rem; color:var(--text-muted); display:block; margin-bottom:4px;">Potongan (%) / Urutan</label>
+                  <input type="number" class="form-control" id="calcUrutanPct" value="1" min="0" max="100" step="0.5" oninput="saveKalkulatorConfig(); renderKalkulatorNilai();">
+                </div>
+                <div>
+                  <label style="font-size:0.75rem; color:var(--text-muted); display:block; margin-bottom:4px;">Maks. Potongan (%)</label>
+                  <input type="number" class="form-control" id="calcUrutanMax" value="30" min="0" max="100" step="1" oninput="saveKalkulatorConfig(); renderKalkulatorNilai();">
+                </div>
+              </div>
+            </div>
+
+            <!-- Pengurangan Durasi (%) -->
+            <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; padding:12px 14px;">
+              <div style="font-weight:700; font-size:0.9rem; color:#1e293b; margin-bottom:10px; display:flex; align-items:center; gap:6px;">
+                <i data-lucide="clock" style="width:16px; height:16px; color:#d97706;"></i> Pengurangan Durasi Pengerjaan (%)
+              </div>
+              <div style="display:grid; grid-template-columns: repeat(3, 1fr); gap:8px;">
+                <div>
+                  <label style="font-size:0.75rem; color:var(--text-muted); display:block; margin-bottom:4px;">Bebas s.d. (Menit)</label>
+                  <input type="number" class="form-control" id="calcDurasiFree" value="0" min="0" oninput="saveKalkulatorConfig(); renderKalkulatorNilai();">
+                </div>
+                <div>
+                  <label style="font-size:0.75rem; color:var(--text-muted); display:block; margin-bottom:4px;">Potongan (%) / Menit</label>
+                  <input type="number" class="form-control" id="calcDurasiPct" value="0" min="0" max="100" step="0.5" oninput="saveKalkulatorConfig(); renderKalkulatorNilai();">
+                </div>
+                <div>
+                  <label style="font-size:0.75rem; color:var(--text-muted); display:block; margin-bottom:4px;">Maks. Potongan (%)</label>
+                  <input type="number" class="form-control" id="calcDurasiMax" value="30" min="0" max="100" step="1" oninput="saveKalkulatorConfig(); renderKalkulatorNilai();">
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Pengelompokan 3 KD -->
+        <div class="card" style="margin-bottom: 16px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:12px;">
+            <div>
+              <h3 style="margin:0; font-size:1rem;">Pengelompokan Materi ke 3 KD</h3>
+              <span style="font-size:0.8rem; color:var(--text-muted);">Centang materi yang masuk ke masing-masing KD. Jika 1 KD berisi beberapa materi, nilainya otomatis dirata-rata.</span>
+            </div>
+            <span id="calcTotalBobotBadge" style="font-size:0.8rem; font-weight:600; padding:4px 10px; border-radius:999px; background:#eff6ff; color:#1d4ed8; border:1px solid #bfdbfe;">Total Bobot KD: 100%</span>
+          </div>
+
+          <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); gap:14px;">
+            <div style="border:1px solid #e2e8f0; border-radius:10px; padding:12px; background:#ffffff;">
+              <div style="display:flex; gap:8px; align-items:center; margin-bottom:8px;">
+                <input type="text" class="form-control" id="calcKdLabel1" value="KD 1" style="font-weight:700;" oninput="saveKalkulatorConfig(); renderKalkulatorNilai();">
+                <div style="width:95px; flex-shrink:0;">
+                  <input type="number" class="form-control" id="calcKdBobot1" value="33.3" min="0" step="0.1" title="Bobot KD 1 (%)" oninput="saveKalkulatorConfig(); renderKalkulatorNilai();">
+                </div>
+                <span style="font-size:0.8rem; color:var(--text-muted);">%</span>
+              </div>
+              <div id="calcKdList1" style="max-height:170px; overflow-y:auto; border:1px solid #f1f5f9; border-radius:8px; padding:6px 8px; background:#f8fafc; font-size:0.85rem;"></div>
+            </div>
+
+            <div style="border:1px solid #e2e8f0; border-radius:10px; padding:12px; background:#ffffff;">
+              <div style="display:flex; gap:8px; align-items:center; margin-bottom:8px;">
+                <input type="text" class="form-control" id="calcKdLabel2" value="KD 2" style="font-weight:700;" oninput="saveKalkulatorConfig(); renderKalkulatorNilai();">
+                <div style="width:95px; flex-shrink:0;">
+                  <input type="number" class="form-control" id="calcKdBobot2" value="33.3" min="0" step="0.1" title="Bobot KD 2 (%)" oninput="saveKalkulatorConfig(); renderKalkulatorNilai();">
+                </div>
+                <span style="font-size:0.8rem; color:var(--text-muted);">%</span>
+              </div>
+              <div id="calcKdList2" style="max-height:170px; overflow-y:auto; border:1px solid #f1f5f9; border-radius:8px; padding:6px 8px; background:#f8fafc; font-size:0.85rem;"></div>
+            </div>
+
+            <div style="border:1px solid #e2e8f0; border-radius:10px; padding:12px; background:#ffffff;">
+              <div style="display:flex; gap:8px; align-items:center; margin-bottom:8px;">
+                <input type="text" class="form-control" id="calcKdLabel3" value="KD 3" style="font-weight:700;" oninput="saveKalkulatorConfig(); renderKalkulatorNilai();">
+                <div style="width:95px; flex-shrink:0;">
+                  <input type="number" class="form-control" id="calcKdBobot3" value="33.4" min="0" step="0.1" title="Bobot KD 3 (%)" oninput="saveKalkulatorConfig(); renderKalkulatorNilai();">
+                </div>
+                <span style="font-size:0.8rem; color:var(--text-muted);">%</span>
+              </div>
+              <div id="calcKdList3" style="max-height:170px; overflow-y:auto; border:1px solid #f1f5f9; border-radius:8px; padding:6px 8px; background:#f8fafc; font-size:0.85rem;"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Ringkasan & Tabel Hasil 1 Halaman -->
+        <div class="card">
+          <div id="calcSummaryBar" style="display:flex; flex-wrap:wrap; gap:12px; margin-bottom:14px; font-size:0.85rem;"></div>
+          <div class="table-responsive" style="max-height: 70vh; overflow: auto;">
+            <table style="min-width: 1150px; border-collapse: separate; border-spacing: 0;">
+              <thead id="kalkulatorTableHeader" style="position: sticky; top: 0; z-index: 10;"></thead>
+              <tbody id="kalkulatorTableBody">
+                <tr><td colspan="15" style="text-align:center; padding: 20px;">Pilih tingkat dan centang materi pada KD 1–3 untuk melihat hasil.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
     </div>
   </main>
 
@@ -1683,14 +1826,14 @@
 
     function showTab(tabName) {
       if (tabName === 'kuisVideo') tabName = 'kelolaSoal';
-      ['dashboardSection', 'materiSection', 'kelolaSoalSection', 'kuisVideoSection', 'nilaiSection', 'usersSection', 'settingsSection', 'tugasSection', 'rankingSection', 'rekapSection', 'analisisSection', 'guruSection', 'absenSection', 'rekapAbsenSection'].forEach(s => {
+      ['dashboardSection', 'materiSection', 'kelolaSoalSection', 'kuisVideoSection', 'nilaiSection', 'usersSection', 'settingsSection', 'tugasSection', 'rankingSection', 'rekapSection', 'kalkulatorSection', 'analisisSection', 'guruSection', 'absenSection', 'rekapAbsenSection'].forEach(s => {
         let el = document.getElementById(s);
         if (el) el.style.display = 'none';
       });
       let targetSec = document.getElementById(tabName + 'Section');
       if (targetSec) targetSec.style.display = 'block';
       
-      ['tabDashboard', 'tabMateri', 'tabKelolaSoal', 'tabKuisVideo', 'tabNilai', 'tabUsers', 'tabSettings', 'tabTugas', 'tabRanking', 'tabRekap', 'tabAnalisis', 'tabGuru', 'tabAbsen', 'tabRekapAbsen'].forEach(id => {
+      ['tabDashboard', 'tabMateri', 'tabKelolaSoal', 'tabKuisVideo', 'tabNilai', 'tabUsers', 'tabSettings', 'tabTugas', 'tabRanking', 'tabRekap', 'tabKalkulator', 'tabAnalisis', 'tabGuru', 'tabAbsen', 'tabRekapAbsen'].forEach(id => {
         let el = document.getElementById(id); if(el) el.classList.remove('active');
         let elD = document.getElementById(id+'D'); if(elD) elD.classList.remove('active');
       });
@@ -1713,6 +1856,9 @@
       if (tabName === 'ranking') {
         populateFilterRanking();
         renderRankingAdmin();
+      }
+      if (tabName === 'kalkulator') {
+        if (typeof initKalkulatorNilai === 'function') initKalkulatorNilai();
       }
     }
 
@@ -8529,6 +8675,507 @@
 
       const tglStr = new Date().toISOString().slice(0, 10);
       XLSX.writeFile(wb, `Rekap_Persentase_Absen_Semua_Kelas_${tglStr}.xlsx`);
+    }
+
+    // ============================================
+    // MODUL KALKULATOR NILAI KD (PER TINGKAT, % POTONGAN)
+    // ============================================
+    let calcInitialized = false;
+
+    function getKalkulatorConfigKey(tingkat) {
+      return `LMS_KALKULATOR_CONFIG_${tingkat || 'ALL'}`;
+    }
+
+    function readKalkulatorInputs() {
+      const numVal = (id, def) => {
+        const el = document.getElementById(id);
+        if (!el) return def;
+        const v = parseFloat(el.value);
+        return isNaN(v) ? def : v;
+      };
+      const strVal = (id, def) => {
+        const el = document.getElementById(id);
+        return el ? (el.value || def).trim() : def;
+      };
+      const getCheckedMaterials = (kdNum) => {
+        const container = document.getElementById(`calcKdList${kdNum}`);
+        if (!container) return [];
+        return Array.from(container.querySelectorAll('input[type="checkbox"]:checked')).map(cb => cb.value);
+      };
+
+      return {
+        tingkat: strVal('calcTingkat', ''),
+        kelas: strVal('calcKelas', ''),
+        kkm: numVal('calcKkm', 75),
+        urutanFree: Math.max(0, numVal('calcUrutanFree', 10)),
+        urutanPct: Math.max(0, numVal('calcUrutanPct', 1)),
+        urutanMax: Math.max(0, Math.min(100, numVal('calcUrutanMax', 30))),
+        durasiFree: Math.max(0, numVal('calcDurasiFree', 0)),
+        durasiPct: Math.max(0, numVal('calcDurasiPct', 0)),
+        durasiMax: Math.max(0, Math.min(100, numVal('calcDurasiMax', 30))),
+        kds: [1, 2, 3].map(idx => ({
+          idx,
+          label: strVal(`calcKdLabel${idx}`, `KD ${idx}`),
+          bobot: Math.max(0, numVal(`calcKdBobot${idx}`, idx === 3 ? 33.4 : 33.3)),
+          materials: getCheckedMaterials(idx)
+        }))
+      };
+    }
+
+    function saveKalkulatorConfig() {
+      const cfg = readKalkulatorInputs();
+      if (!cfg.tingkat) return;
+      try {
+        localStorage.setItem(getKalkulatorConfigKey(cfg.tingkat), JSON.stringify(cfg));
+      } catch (e) {}
+    }
+
+    function loadKalkulatorConfig(tingkat) {
+      try {
+        const raw = localStorage.getItem(getKalkulatorConfigKey(tingkat));
+        return raw ? JSON.parse(raw) : null;
+      } catch (e) {
+        return null;
+      }
+    }
+
+    function applyKalkulatorNumericInputs(cfg) {
+      if (!cfg) return;
+      const setVal = (id, val) => {
+        const el = document.getElementById(id);
+        if (el && val !== undefined && val !== null) el.value = val;
+      };
+      setVal('calcKkm', cfg.kkm);
+      setVal('calcUrutanFree', cfg.urutanFree);
+      setVal('calcUrutanPct', cfg.urutanPct);
+      setVal('calcUrutanMax', cfg.urutanMax);
+      setVal('calcDurasiFree', cfg.durasiFree);
+      setVal('calcDurasiPct', cfg.durasiPct);
+      setVal('calcDurasiMax', cfg.durasiMax);
+      if (Array.isArray(cfg.kds)) {
+        cfg.kds.forEach((kd, i) => {
+          const idx = i + 1;
+          setVal(`calcKdLabel${idx}`, kd.label);
+          setVal(`calcKdBobot${idx}`, kd.bobot);
+        });
+      }
+    }
+
+    function resetKalkulatorConfig() {
+      const tingkat = (document.getElementById('calcTingkat')?.value || '').trim();
+      if (tingkat) {
+        try { localStorage.removeItem(getKalkulatorConfigKey(tingkat)); } catch (e) {}
+      }
+      applyKalkulatorNumericInputs({
+        kkm: 75, urutanFree: 10, urutanPct: 1, urutanMax: 30,
+        durasiFree: 0, durasiPct: 0, durasiMax: 30,
+        kds: [
+          { label: 'KD 1', bobot: 33.3 },
+          { label: 'KD 2', bobot: 33.3 },
+          { label: 'KD 3', bobot: 33.4 }
+        ]
+      });
+      [1, 2, 3].forEach(idx => {
+        const box = document.getElementById(`calcKdList${idx}`);
+        if (box) box.querySelectorAll('input[type="checkbox"]').forEach(cb => cb.checked = false);
+      });
+      renderKalkulatorNilai();
+    }
+
+    function initKalkulatorNilai() {
+      const selTingkat = document.getElementById('calcTingkat');
+      if (!selTingkat) return;
+
+      const tingkatSet = new Set();
+      (Array.isArray(dataUser) ? dataUser : []).forEach(u => {
+        const r = (getVal(u, ['role', 'peran']) || '').toString().toLowerCase().trim();
+        if (r === 'admin' || r === 'guru') return;
+        const t = getTingkatSync(u);
+        if (t) tingkatSet.add(t);
+      });
+
+      const tingkatOrder = ['X', 'XI', 'XII'];
+      const sortedTingkat = Array.from(tingkatSet).sort((a, b) => {
+        const ia = tingkatOrder.indexOf(a);
+        const ib = tingkatOrder.indexOf(b);
+        if (ia !== -1 && ib !== -1) return ia - ib;
+        if (ia !== -1) return -1;
+        if (ib !== -1) return 1;
+        return a.localeCompare(b);
+      });
+
+      const prevTingkat = selTingkat.value;
+      selTingkat.innerHTML = sortedTingkat.map(t => `<option value="${t}">Tingkat ${t}</option>`).join('');
+      if (prevTingkat && sortedTingkat.includes(prevTingkat)) {
+        selTingkat.value = prevTingkat;
+      }
+
+      if (!calcInitialized || !prevTingkat) {
+        calcInitialized = true;
+      }
+      onKalkulatorTingkatChange();
+    }
+
+    function onKalkulatorTingkatChange() {
+      const tingkat = (document.getElementById('calcTingkat')?.value || '').trim();
+      const selKelas = document.getElementById('calcKelas');
+      if (!tingkat || !selKelas) return;
+
+      // Populate filter kelas di tingkat ini
+      const kelasSet = new Set();
+      (Array.isArray(dataUser) ? dataUser : []).forEach(u => {
+        const r = (getVal(u, ['role', 'peran']) || '').toString().toLowerCase().trim();
+        if (r === 'admin' || r === 'guru') return;
+        if (getTingkatSync(u) !== tingkat) return;
+        const k = (getVal(u, ['kelas', 'tingkat', 'rombel']) || '').toString().trim();
+        if (k) kelasSet.add(k);
+      });
+      const sortedKelas = Array.from(kelasSet).sort((a, b) => a.localeCompare(b, 'id', { numeric: true }));
+      selKelas.innerHTML = '<option value="">Semua Kelas di Tingkat Ini</option>' +
+        sortedKelas.map(k => `<option value="${k}">${k}</option>`).join('');
+
+      // Load saved config for this tingkat
+      const saved = loadKalkulatorConfig(tingkat);
+      if (saved) applyKalkulatorNumericInputs(saved);
+
+      // Populate material checkboxes for KD 1, 2, 3
+      const materials = getMaterialsForClass(tingkat);
+      const norm = (s) => (s || "").toString().toLowerCase().replace(/[^a-z0-9]/g, '').trim();
+
+      [1, 2, 3].forEach(kdIdx => {
+        const box = document.getElementById(`calcKdList${kdIdx}`);
+        if (!box) return;
+        const checkedSet = new Set((saved && saved.kds && saved.kds[kdIdx - 1] && saved.kds[kdIdx - 1].materials) || []);
+
+        if (materials.length === 0) {
+          box.innerHTML = '<div style="color:var(--text-muted); padding:6px;">Tidak ada materi aktif untuk tingkat ini.</div>';
+          return;
+        }
+
+        box.innerHTML = materials.map((m, mIdx) => {
+          const mid = (getVal(m, ['idmateri', 'id_materi', 'materiid']) || (mIdx + 1)).toString().trim();
+          const judul = (getVal(m, ['judul', 'materi']) || 'Materi').toString().trim();
+          const tipe = (getVal(m, ['tipeevaluasi', 'tipe_evaluasi', 'tipe']) || 'Tugas').toString().trim();
+          const matKey = norm(mid) || norm(judul);
+          const isChecked = checkedSet.has(matKey) ? 'checked' : '';
+          return `<label style="display:flex; align-items:flex-start; gap:8px; padding:4px 2px; cursor:pointer; border-bottom:1px dashed #e2e8f0;">
+            <input type="checkbox" value="${matKey}" ${isChecked} onchange="saveKalkulatorConfig(); renderKalkulatorNilai();" style="margin-top:3px; flex-shrink:0;">
+            <span style="line-height:1.3;">${judul} <span style="font-size:0.72rem; color:#64748b;">(${tipe})</span></span>
+          </label>`;
+        }).join('');
+      });
+
+      renderKalkulatorNilai();
+    }
+
+    function computeKalkulatorData() {
+      const cfg = readKalkulatorInputs();
+      const norm = (s) => (s || "").toString().toLowerCase().replace(/[^a-z0-9]/g, '').trim();
+      const searchQ = (document.getElementById('calcSearch')?.value || '').trim().toLowerCase();
+
+      if (!cfg.tingkat) return { cfg, rows: [] };
+
+      const { rekapNilaiMap, rekapLogTugasMap } = buildRekapIndexMaps();
+
+      // Kumpulkan kelas yang masuk cakupan
+      const kelasSet = new Set();
+      (Array.isArray(dataUser) ? dataUser : []).forEach(u => {
+        const r = (getVal(u, ['role', 'peran']) || '').toString().toLowerCase().trim();
+        if (r === 'admin' || r === 'guru') return;
+        if (getTingkatSync(u) !== cfg.tingkat) return;
+        const k = (getVal(u, ['kelas', 'tingkat', 'rombel']) || '').toString().trim();
+        if (!k) return;
+        if (cfg.kelas && norm(k) !== norm(cfg.kelas)) return;
+        kelasSet.add(k);
+      });
+      const sortedKelas = Array.from(kelasSet).sort((a, b) => a.localeCompare(b, 'id', { numeric: true }));
+
+      // Index materi tingkat ini berdasarkan matKey
+      const allMatTingkat = getMaterialsForClass(cfg.tingkat);
+      const matByKey = new Map();
+      allMatTingkat.forEach((m, mIdx) => {
+        const mid = (getVal(m, ['idmateri', 'id_materi', 'materiid']) || (mIdx + 1)).toString().trim();
+        const judul = (getVal(m, ['judul', 'materi']) || 'Materi').toString().trim();
+        const midNorm = norm(mid);
+        const mJudulNorm = norm(judul);
+        const key = midNorm || mJudulNorm;
+        matByKey.set(key, { midNorm, mJudulNorm, judul, raw: m });
+      });
+
+      const activeKds = cfg.kds.filter(kd => kd.materials.length > 0 && kd.bobot > 0);
+      const totalActiveWeight = activeKds.reduce((acc, kd) => acc + kd.bobot, 0);
+
+      const rows = [];
+
+      sortedKelas.forEach(cls => {
+        const students = getStudentsForClass(cls);
+        const clsMaterials = getMaterialsForClass(cls);
+        const urutanMap = computeUrutanMajuMap(students, clsMaterials, rekapNilaiMap, rekapLogTugasMap);
+
+        students.forEach(s => {
+          const nisn = (getVal(s, ['username', 'nisn']) || '').toString().trim();
+          const nama = (getVal(s, ['nama', 'namalengkap', 'namasiswa']) || nisn || '-').toString().trim();
+          if (searchQ && !nama.toLowerCase().includes(searchQ) && !nisn.toLowerCase().includes(searchQ)) {
+            return;
+          }
+
+          const uNorm = norm(nisn);
+          const sNamaNorm = norm(nama);
+
+          const kdResults = cfg.kds.map(kd => {
+            if (kd.materials.length === 0) {
+              return { hasSelected: false, hasScore: false, avgMurni: null, avgPotPct: null, avgAkhir: null, detailText: '-' };
+            }
+
+            let sumMurni = 0;
+            let sumPotPct = 0;
+            let sumAkhir = 0;
+            let scoredCount = 0;
+            let tooltipParts = [];
+
+            kd.materials.forEach(matKey => {
+              const mInfo = matByKey.get(matKey);
+              if (!mInfo) return;
+
+              let rec = rekapNilaiMap.get(`${uNorm}_${mInfo.midNorm}`) ||
+                        rekapNilaiMap.get(`${uNorm}_${mInfo.mJudulNorm}`) ||
+                        rekapNilaiMap.get(`${sNamaNorm}_${mInfo.midNorm}`) ||
+                        rekapNilaiMap.get(`${sNamaNorm}_${mInfo.mJudulNorm}`);
+
+              if (!rec || rec.score === undefined || rec.score === null || rec.score === '' || isNaN(Number(rec.score))) {
+                tooltipParts.push(`${mInfo.judul}: Belum ada nilai`);
+                return;
+              }
+
+              const murni = Number(rec.score);
+              const uOrder = urutanMap.get(`${mInfo.midNorm}_${uNorm}`) ||
+                             urutanMap.get(`${mInfo.mJudulNorm}_${uNorm}`) ||
+                             urutanMap.get(`${mInfo.midNorm}_${sNamaNorm}`) ||
+                             urutanMap.get(`${mInfo.mJudulNorm}_${sNamaNorm}`) || 0;
+
+              const durasiMenit = parseDurationToMinutes(rec.durasi || '');
+              const excessOrder = (uOrder > 0 && uOrder > cfg.urutanFree) ? (uOrder - cfg.urutanFree) : 0;
+              const pctUrutan = Math.min(cfg.urutanMax, excessOrder * cfg.urutanPct);
+
+              const excessMin = Math.max(0, durasiMenit - cfg.durasiFree);
+              const pctDurasi = Math.min(cfg.durasiMax, excessMin * cfg.durasiPct);
+
+              const totalPctPot = Math.min(100, pctUrutan + pctDurasi);
+              const akhir = Math.max(0, murni * (1 - totalPctPot / 100));
+
+              sumMurni += murni;
+              sumPotPct += totalPctPot;
+              sumAkhir += akhir;
+              scoredCount++;
+              tooltipParts.push(`${mInfo.judul}: Murni ${murni} | Urutan #${uOrder || '-'} (-${pctUrutan.toFixed(1)}%) | Durasi ${durasiMenit}m (-${pctDurasi.toFixed(1)}%) -> ${akhir.toFixed(1)}`);
+            });
+
+            if (scoredCount === 0) {
+              return { hasSelected: true, hasScore: false, avgMurni: 0, avgPotPct: 0, avgAkhir: 0, detailText: tooltipParts.join('\n') || 'Belum ada nilai' };
+            }
+
+            return {
+              hasSelected: true,
+              hasScore: true,
+              avgMurni: Number((sumMurni / scoredCount).toFixed(1)),
+              avgPotPct: Number((sumPotPct / scoredCount).toFixed(1)),
+              avgAkhir: Number((sumAkhir / scoredCount).toFixed(1)),
+              detailText: tooltipParts.join('\n')
+            };
+          });
+
+          let nilaiAkhirGabungan = 0;
+          if (totalActiveWeight > 0) {
+            const weightedSum = cfg.kds.reduce((acc, kd, idx) => {
+              if (kd.materials.length === 0 || kd.bobot <= 0) return acc;
+              return acc + (kdResults[idx].avgAkhir || 0) * kd.bobot;
+            }, 0);
+            nilaiAkhirGabungan = Number((weightedSum / totalActiveWeight).toFixed(1));
+          }
+
+          rows.push({
+            kelas: cls,
+            nisn: nisn || '-',
+            nama,
+            kdResults,
+            nilaiAkhir: nilaiAkhirGabungan,
+            tuntas: nilaiAkhirGabungan >= cfg.kkm
+          });
+        });
+      });
+
+      return { cfg, rows, totalActiveWeight };
+    }
+
+    function renderKalkulatorNilai() {
+      const thead = document.getElementById('kalkulatorTableHeader');
+      const tbody = document.getElementById('kalkulatorTableBody');
+      const sumBar = document.getElementById('calcSummaryBar');
+      const bobotBadge = document.getElementById('calcTotalBobotBadge');
+      if (!thead || !tbody) return;
+
+      const { cfg, rows, totalActiveWeight } = computeKalkulatorData();
+      const totalBobotAll = cfg.kds.reduce((a, k) => a + k.bobot, 0);
+      if (bobotBadge) {
+        bobotBadge.textContent = `Total Bobot KD: ${Number(totalBobotAll.toFixed(1))}% (Aktif: ${Number((totalActiveWeight || 0).toFixed(1))}%)`;
+      }
+
+      thead.innerHTML = `
+        <tr>
+          <th rowspan="2" style="position:sticky; left:0; background:#f1f5f9; z-index:12; width:45px; text-align:center; border-bottom:2px solid #cbd5e1;">No</th>
+          <th rowspan="2" style="position:sticky; left:45px; background:#f1f5f9; z-index:12; min-width:105px; border-bottom:2px solid #cbd5e1;">Kelas</th>
+          <th rowspan="2" style="position:sticky; left:150px; background:#f1f5f9; z-index:12; min-width:210px; border-bottom:2px solid #cbd5e1;">Nama Siswa</th>
+          <th colspan="3" style="text-align:center; background:#eff6ff; color:#1d4ed8; border-bottom:1px solid #bfdbfe;">${cfg.kds[0].label} (${cfg.kds[0].bobot}%)</th>
+          <th colspan="3" style="text-align:center; background:#f0fdf4; color:#15803d; border-bottom:1px solid #bbf7d0;">${cfg.kds[1].label} (${cfg.kds[1].bobot}%)</th>
+          <th colspan="3" style="text-align:center; background:#fefce8; color:#a16207; border-bottom:1px solid #fef08a;">${cfg.kds[2].label} (${cfg.kds[2].bobot}%)</th>
+          <th rowspan="2" style="text-align:center; background:#f8fafc; min-width:100px; border-bottom:2px solid #cbd5e1;">Nilai Akhir</th>
+          <th rowspan="2" style="text-align:center; background:#f8fafc; min-width:95px; border-bottom:2px solid #cbd5e1;">Status</th>
+        </tr>
+        <tr>
+          <th style="text-align:center; background:#eff6ff; font-size:0.75rem; border-bottom:2px solid #bfdbfe;">Murni</th>
+          <th style="text-align:center; background:#eff6ff; font-size:0.75rem; border-bottom:2px solid #bfdbfe;">Pot. %</th>
+          <th style="text-align:center; background:#eff6ff; font-size:0.75rem; border-bottom:2px solid #bfdbfe;">Akhir</th>
+          <th style="text-align:center; background:#f0fdf4; font-size:0.75rem; border-bottom:2px solid #bbf7d0;">Murni</th>
+          <th style="text-align:center; background:#f0fdf4; font-size:0.75rem; border-bottom:2px solid #bbf7d0;">Pot. %</th>
+          <th style="text-align:center; background:#f0fdf4; font-size:0.75rem; border-bottom:2px solid #bbf7d0;">Akhir</th>
+          <th style="text-align:center; background:#fefce8; font-size:0.75rem; border-bottom:2px solid #fef08a;">Murni</th>
+          <th style="text-align:center; background:#fefce8; font-size:0.75rem; border-bottom:2px solid #fef08a;">Pot. %</th>
+          <th style="text-align:center; background:#fefce8; font-size:0.75rem; border-bottom:2px solid #fef08a;">Akhir</th>
+        </tr>
+      `;
+
+      if (rows.length === 0) {
+        if (sumBar) sumBar.innerHTML = '';
+        tbody.innerHTML = '<tr><td colspan="14" style="text-align:center; padding:24px; color:var(--text-muted);">Tidak ada data siswa pada filter ini.</td></tr>';
+        return;
+      }
+
+      const tuntasCount = rows.filter(r => r.tuntas).length;
+      const avgAll = (rows.reduce((a, r) => a + r.nilaiAkhir, 0) / rows.length).toFixed(1);
+      if (sumBar) {
+        sumBar.innerHTML = `
+          <span style="background:#f1f5f9; padding:6px 12px; border-radius:8px; font-weight:600;">Total Siswa: ${rows.length}</span>
+          <span style="background:#eff6ff; color:#1d4ed8; padding:6px 12px; border-radius:8px; font-weight:600;">Rata-rata Nilai Akhir: ${avgAll}</span>
+          <span style="background:#ecfdf5; color:#047857; padding:6px 12px; border-radius:8px; font-weight:600;">Tuntas (&ge; ${cfg.kkm}): ${tuntasCount}</span>
+          <span style="background:#fef2f2; color:#b91c1c; padding:6px 12px; border-radius:8px; font-weight:600;">Belum Tuntas: ${rows.length - tuntasCount}</span>
+        `;
+      }
+
+      const renderKdCells = (kdRes) => {
+        if (!kdRes.hasSelected) {
+          return `<td style="text-align:center; color:#cbd5e1;">-</td><td style="text-align:center; color:#cbd5e1;">-</td><td style="text-align:center; color:#cbd5e1;">-</td>`;
+        }
+        if (!kdRes.hasScore) {
+          return `<td style="text-align:center; color:#94a3b8;" title="${kdRes.detailText}">0</td><td style="text-align:center; color:#94a3b8;">0%</td><td style="text-align:center; font-weight:600; color:#94a3b8;">0</td>`;
+        }
+        return `
+          <td style="text-align:center;" title="${kdRes.detailText}">${kdRes.avgMurni}</td>
+          <td style="text-align:center; color:${kdRes.avgPotPct > 0 ? '#dc2626' : '#64748b'}; font-size:0.82rem;" title="${kdRes.detailText}">${kdRes.avgPotPct > 0 ? '-' + kdRes.avgPotPct + '%' : '0%'}</td>
+          <td style="text-align:center; font-weight:700;" title="${kdRes.detailText}">${kdRes.avgAkhir}</td>
+        `;
+      };
+
+      tbody.innerHTML = rows.map((r, idx) => {
+        const badge = r.tuntas
+          ? `<span style="background:#dcfce7; color:#15803d; padding:3px 8px; border-radius:999px; font-size:0.75rem; font-weight:700;">Tuntas</span>`
+          : `<span style="background:#fee2e2; color:#b91c1c; padding:3px 8px; border-radius:999px; font-size:0.75rem; font-weight:700;">Belum</span>`;
+        return `
+          <tr>
+            <td style="position:sticky; left:0; background:#fff; z-index:9; text-align:center; border-bottom:1px solid #f1f5f9;">${idx + 1}</td>
+            <td style="position:sticky; left:45px; background:#fff; z-index:9; font-size:0.85rem; border-bottom:1px solid #f1f5f9;">${r.kelas}</td>
+            <td style="position:sticky; left:150px; background:#fff; z-index:9; font-weight:600; border-bottom:1px solid #f1f5f9;">${r.nama} <div style="font-size:0.72rem; color:#94a3b8; font-weight:400;">${r.nisn}</div></td>
+            ${renderKdCells(r.kdResults[0])}
+            ${renderKdCells(r.kdResults[1])}
+            ${renderKdCells(r.kdResults[2])}
+            <td style="text-align:center; font-weight:800; font-size:0.95rem; color:${r.tuntas ? '#047857' : '#b91c1c'}; border-bottom:1px solid #f1f5f9;">${r.nilaiAkhir}</td>
+            <td style="text-align:center; border-bottom:1px solid #f1f5f9;">${badge}</td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    async function downloadKalkulatorNilaiXlsx() {
+      if (typeof XLSX === 'undefined') {
+        if (typeof showOverlay === 'function') showOverlay("Memuat library Excel...", 2000);
+        await ensureXlsxLoaded();
+        if (typeof hideOverlay === 'function') hideOverlay();
+        if (typeof XLSX === 'undefined') {
+          alert("Library excel belum dimuat, silakan periksa koneksi internet.");
+          return;
+        }
+      }
+
+      const { cfg, rows } = computeKalkulatorData();
+      if (rows.length === 0) {
+        alert("Tidak ada data siswa untuk diunduh.");
+        return;
+      }
+
+      const kd1 = cfg.kds[0];
+      const kd2 = cfg.kds[1];
+      const kd3 = cfg.kds[2];
+
+      const aoa = [[
+        "No", "Kelas", "NISN", "Nama Siswa",
+        `${kd1.label} Murni`, `${kd1.label} Pot (%)`, `${kd1.label} Akhir`,
+        `${kd2.label} Murni`, `${kd2.label} Pot (%)`, `${kd2.label} Akhir`,
+        `${kd3.label} Murni`, `${kd3.label} Pot (%)`, `${kd3.label} Akhir`,
+        "Nilai Akhir Gabungan", "Status KKM"
+      ]];
+
+      rows.forEach((r, idx) => {
+        const kdVal = (res, field) => res.hasSelected ? (res[field] ?? 0) : "-";
+        aoa.push([
+          idx + 1,
+          r.kelas,
+          r.nisn,
+          r.nama,
+          kdVal(r.kdResults[0], 'avgMurni'),
+          kdVal(r.kdResults[0], 'avgPotPct'),
+          kdVal(r.kdResults[0], 'avgAkhir'),
+          kdVal(r.kdResults[1], 'avgMurni'),
+          kdVal(r.kdResults[1], 'avgPotPct'),
+          kdVal(r.kdResults[1], 'avgAkhir'),
+          kdVal(r.kdResults[2], 'avgMurni'),
+          kdVal(r.kdResults[2], 'avgPotPct'),
+          kdVal(r.kdResults[2], 'avgAkhir'),
+          r.nilaiAkhir,
+          r.tuntas ? "Tuntas" : "Belum Tuntas"
+        ]);
+      });
+
+      const wb = XLSX.utils.book_new();
+      const ws = XLSX.utils.aoa_to_sheet(aoa);
+      ws['!cols'] = [
+        { wch: 5 }, { wch: 13 }, { wch: 14 }, { wch: 28 },
+        { wch: 12 }, { wch: 12 }, { wch: 12 },
+        { wch: 12 }, { wch: 12 }, { wch: 12 },
+        { wch: 12 }, { wch: 12 }, { wch: 12 },
+        { wch: 18 }, { wch: 14 }
+      ];
+      XLSX.utils.book_append_sheet(wb, ws, `Kalkulator Tingkat ${cfg.tingkat}`);
+
+      const aoaCfg = [
+        ["Parameter", "Nilai"],
+        ["Tingkat", cfg.tingkat],
+        ["Filter Kelas", cfg.kelas || "Semua Kelas"],
+        ["KKM", cfg.kkm],
+        ["Urutan Bebas Potongan s.d.", cfg.urutanFree],
+        ["Potongan (%) per Urutan", cfg.urutanPct],
+        ["Maksimal Potongan Urutan (%)", cfg.urutanMax],
+        ["Durasi Bebas Potongan s.d. (Menit)", cfg.durasiFree],
+        ["Potongan (%) per Menit", cfg.durasiPct],
+        ["Maksimal Potongan Durasi (%)", cfg.durasiMax],
+        ["Bobot KD 1 (%)", `${kd1.label}: ${kd1.bobot}% (${kd1.materials.length} materi)`],
+        ["Bobot KD 2 (%)", `${kd2.label}: ${kd2.bobot}% (${kd2.materials.length} materi)`],
+        ["Bobot KD 3 (%)", `${kd3.label}: ${kd3.bobot}% (${kd3.materials.length} materi)`]
+      ];
+      const wsCfg = XLSX.utils.aoa_to_sheet(aoaCfg);
+      wsCfg['!cols'] = [{ wch: 34 }, { wch: 40 }];
+      XLSX.utils.book_append_sheet(wb, wsCfg, "Aturan Pengurangan");
+
+      const tglStr = new Date().toISOString().slice(0, 10);
+      XLSX.writeFile(wb, `Kalkulator_Nilai_Tingkat_${cfg.tingkat}_${tglStr}.xlsx`);
     }
 
     // Removed Jurnal JS Functions
