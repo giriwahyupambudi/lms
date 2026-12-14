@@ -9005,15 +9005,17 @@
             });
 
             if (scoredCount === 0) {
-              return { hasSelected: true, hasScore: false, avgMurni: 0, avgPot: 0, avgAkhir: 0, detailText: tooltipParts.join('\n') || 'Belum ada nilai' };
+              return { hasSelected: true, hasScore: false, avgMurni: 0, avgPot: 0, avgSblmMarkup: 0, avgAkhir: 0, detailText: tooltipParts.join('\n') || 'Belum ada nilai' };
             }
 
+            const avgSblm = Number((sumAkhir / scoredCount).toFixed(1));
             return {
               hasSelected: true,
               hasScore: true,
               avgMurni: Number((sumMurni / scoredCount).toFixed(1)),
               avgPot: Number((sumPotPct / scoredCount).toFixed(1)),
-              avgAkhir: Number((sumAkhir / scoredCount).toFixed(1)),
+              avgSblmMarkup: avgSblm,
+              avgAkhir: avgSblm,
               detailText: tooltipParts.join('\n')
             };
           });
@@ -9022,7 +9024,7 @@
           if (totalActiveWeight > 0) {
             const weightedSum = cfg.kds.reduce((acc, kd, idx) => {
               if (kd.materials.length === 0 || kd.bobot <= 0) return acc;
-              return acc + (kdResults[idx].avgAkhir || 0) * kd.bobot;
+              return acc + (kdResults[idx].avgSblmMarkup || 0) * kd.bobot;
             }, 0);
             nilaiSebelumMarkup = Number((weightedSum / totalActiveWeight).toFixed(1));
           }
@@ -9040,35 +9042,54 @@
         });
       });
 
-      // Terapkan Mark-up Nilai yang Adil (hanya untuk siswa dengan nilai > 0)
-      const scoredRows = rows.filter(r => r.nilaiSebelumMarkup > 0);
-      let minAktual = 0;
-      let maxAktual = 0;
-      if (scoredRows.length > 0) {
-        minAktual = Math.min(...scoredRows.map(r => r.nilaiSebelumMarkup));
-        maxAktual = Math.max(...scoredRows.map(r => r.nilaiSebelumMarkup));
-      }
+      // Terapkan Mark-up Nilai yang Adil PER KD (hanya untuk siswa dengan nilai KD > 0)
+      const kdRanges = [0, 1, 2].map(kdIdx => {
+        const kdScored = rows
+          .map(r => r.kdResults[kdIdx])
+          .filter(k => k && k.hasSelected && k.hasScore && k.avgSblmMarkup > 0);
+        if (kdScored.length === 0) return { min: 0, max: 0 };
+        return {
+          min: Math.min(...kdScored.map(k => k.avgSblmMarkup)),
+          max: Math.max(...kdScored.map(k => k.avgSblmMarkup))
+        };
+      });
 
       rows.forEach(r => {
-        if (r.nilaiSebelumMarkup <= 0 || cfg.markupMode === 'none') {
-          r.nilaiAkhir = r.nilaiSebelumMarkup;
-        } else if (cfg.markupMode === 'proportional') {
-          const tMin = cfg.markupMin;
-          const tMax = Math.max(cfg.markupMin, cfg.markupMax);
-          if (maxAktual === minAktual) {
-            r.nilaiAkhir = Number(Math.min(100, Math.max(r.nilaiSebelumMarkup, tMin)).toFixed(1));
-          } else {
-            const scaled = tMin + ((r.nilaiSebelumMarkup - minAktual) / (maxAktual - minAktual)) * (tMax - tMin);
-            r.nilaiAkhir = Number(Math.min(100, Math.max(0, scaled)).toFixed(1));
+        [0, 1, 2].forEach(kdIdx => {
+          const kdRes = r.kdResults[kdIdx];
+          if (!kdRes || !kdRes.hasSelected || !kdRes.hasScore || kdRes.avgSblmMarkup <= 0 || cfg.markupMode === 'none') {
+            if (kdRes) kdRes.avgAkhir = kdRes.avgSblmMarkup || 0;
+            return;
           }
-        } else if (cfg.markupMode === 'boost_pct') {
-          const boosted = r.nilaiSebelumMarkup + (100 - r.nilaiSebelumMarkup) * (cfg.markupBoost / 100);
-          r.nilaiAkhir = Number(Math.min(100, Math.max(0, boosted)).toFixed(1));
+          const { min: minKd, max: maxKd } = kdRanges[kdIdx];
+          if (cfg.markupMode === 'proportional') {
+            const tMin = cfg.markupMin;
+            const tMax = Math.max(cfg.markupMin, cfg.markupMax);
+            if (maxKd === minKd) {
+              kdRes.avgAkhir = Number(Math.min(100, Math.max(kdRes.avgSblmMarkup, tMin)).toFixed(1));
+            } else {
+              const scaled = tMin + ((kdRes.avgSblmMarkup - minKd) / (maxKd - minKd)) * (tMax - tMin);
+              kdRes.avgAkhir = Number(Math.min(100, Math.max(0, scaled)).toFixed(1));
+            }
+          } else if (cfg.markupMode === 'boost_pct') {
+            const boosted = kdRes.avgSblmMarkup + (100 - kdRes.avgSblmMarkup) * (cfg.markupBoost / 100);
+            kdRes.avgAkhir = Number(Math.min(100, Math.max(0, boosted)).toFixed(1));
+          }
+        });
+
+        if (totalActiveWeight > 0) {
+          const weightedAkhir = cfg.kds.reduce((acc, kd, idx) => {
+            if (kd.materials.length === 0 || kd.bobot <= 0) return acc;
+            return acc + (r.kdResults[idx].avgAkhir || 0) * kd.bobot;
+          }, 0);
+          r.nilaiAkhir = Number((weightedAkhir / totalActiveWeight).toFixed(1));
+        } else {
+          r.nilaiAkhir = 0;
         }
         r.tuntas = r.nilaiAkhir >= cfg.kkm;
       });
 
-      return { cfg, rows, totalActiveWeight, minAktual, maxAktual };
+      return { cfg, rows, totalActiveWeight, kdRanges };
     }
 
     function renderKalkulatorNilai() {
@@ -9078,7 +9099,7 @@
       const bobotBadge = document.getElementById('calcTotalBobotBadge');
       if (!thead || !tbody) return;
 
-      const { cfg, rows, totalActiveWeight, minAktual, maxAktual } = computeKalkulatorData();
+      const { cfg, rows, totalActiveWeight, kdRanges } = computeKalkulatorData();
       const totalBobotAll = cfg.kds.reduce((a, k) => a + k.bobot, 0);
       if (bobotBadge) {
         bobotBadge.textContent = `Total Bobot KD: ${Number(totalBobotAll.toFixed(1))}% (Aktif: ${Number((totalActiveWeight || 0).toFixed(1))}%)`;
@@ -9089,9 +9110,9 @@
           <th rowspan="2" style="position:sticky; left:0; background:#f1f5f9; z-index:12; width:45px; text-align:center; border-bottom:2px solid #cbd5e1;">No</th>
           <th rowspan="2" style="position:sticky; left:45px; background:#f1f5f9; z-index:12; min-width:105px; border-bottom:2px solid #cbd5e1;">Kelas</th>
           <th rowspan="2" style="position:sticky; left:150px; background:#f1f5f9; z-index:12; min-width:210px; border-bottom:2px solid #cbd5e1;">Nama Siswa</th>
-          <th colspan="3" style="text-align:center; background:#eff6ff; color:#1d4ed8; border-bottom:1px solid #bfdbfe;">${cfg.kds[0].label} (${cfg.kds[0].bobot}%)</th>
-          <th colspan="3" style="text-align:center; background:#f0fdf4; color:#15803d; border-bottom:1px solid #bbf7d0;">${cfg.kds[1].label} (${cfg.kds[1].bobot}%)</th>
-          <th colspan="3" style="text-align:center; background:#fefce8; color:#a16207; border-bottom:1px solid #fef08a;">${cfg.kds[2].label} (${cfg.kds[2].bobot}%)</th>
+          <th colspan="4" style="text-align:center; background:#eff6ff; color:#1d4ed8; border-bottom:1px solid #bfdbfe;">${cfg.kds[0].label} (${cfg.kds[0].bobot}%)</th>
+          <th colspan="4" style="text-align:center; background:#f0fdf4; color:#15803d; border-bottom:1px solid #bbf7d0;">${cfg.kds[1].label} (${cfg.kds[1].bobot}%)</th>
+          <th colspan="4" style="text-align:center; background:#fefce8; color:#a16207; border-bottom:1px solid #fef08a;">${cfg.kds[2].label} (${cfg.kds[2].bobot}%)</th>
           <th rowspan="2" style="text-align:center; background:#f8fafc; min-width:95px; border-bottom:2px solid #cbd5e1;">Sblm Mark-up</th>
           <th rowspan="2" style="text-align:center; background:#ecfdf5; color:#166534; min-width:100px; border-bottom:2px solid #86efac;">Nilai Akhir</th>
           <th rowspan="2" style="text-align:center; background:#f8fafc; min-width:95px; border-bottom:2px solid #cbd5e1;">Status</th>
@@ -9099,19 +9120,22 @@
         <tr>
           <th style="text-align:center; background:#eff6ff; font-size:0.75rem; border-bottom:2px solid #bfdbfe;">Murni</th>
           <th style="text-align:center; background:#eff6ff; font-size:0.75rem; border-bottom:2px solid #bfdbfe;">Pot.</th>
-          <th style="text-align:center; background:#eff6ff; font-size:0.75rem; border-bottom:2px solid #bfdbfe;">Akhir</th>
+          <th style="text-align:center; background:#eff6ff; font-size:0.75rem; border-bottom:2px solid #bfdbfe;">Sblm MU</th>
+          <th style="text-align:center; background:#eff6ff; font-size:0.75rem; border-bottom:2px solid #bfdbfe;">Akhir KD</th>
           <th style="text-align:center; background:#f0fdf4; font-size:0.75rem; border-bottom:2px solid #bbf7d0;">Murni</th>
           <th style="text-align:center; background:#f0fdf4; font-size:0.75rem; border-bottom:2px solid #bbf7d0;">Pot.</th>
-          <th style="text-align:center; background:#f0fdf4; font-size:0.75rem; border-bottom:2px solid #bbf7d0;">Akhir</th>
+          <th style="text-align:center; background:#f0fdf4; font-size:0.75rem; border-bottom:2px solid #bbf7d0;">Sblm MU</th>
+          <th style="text-align:center; background:#f0fdf4; font-size:0.75rem; border-bottom:2px solid #bbf7d0;">Akhir KD</th>
           <th style="text-align:center; background:#fefce8; font-size:0.75rem; border-bottom:2px solid #fef08a;">Murni</th>
           <th style="text-align:center; background:#fefce8; font-size:0.75rem; border-bottom:2px solid #fef08a;">Pot.</th>
-          <th style="text-align:center; background:#fefce8; font-size:0.75rem; border-bottom:2px solid #fef08a;">Akhir</th>
+          <th style="text-align:center; background:#fefce8; font-size:0.75rem; border-bottom:2px solid #fef08a;">Sblm MU</th>
+          <th style="text-align:center; background:#fefce8; font-size:0.75rem; border-bottom:2px solid #fef08a;">Akhir KD</th>
         </tr>
       `;
 
       if (rows.length === 0) {
         if (sumBar) sumBar.innerHTML = '';
-        tbody.innerHTML = '<tr><td colspan="15" style="text-align:center; padding:24px; color:var(--text-muted);">Tidak ada data siswa pada filter ini.</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="18" style="text-align:center; padding:24px; color:var(--text-muted);">Tidak ada data siswa pada filter ini.</td></tr>';
         return;
       }
 
@@ -9119,27 +9143,34 @@
       const tuntasCount = rows.filter(r => r.tuntas).length;
       const avgSblm = (rows.reduce((a, r) => a + r.nilaiSebelumMarkup, 0) / rows.length).toFixed(1);
       const avgAll = (rows.reduce((a, r) => a + r.nilaiAkhir, 0) / rows.length).toFixed(1);
+      const rangeLabels = [0, 1, 2]
+        .filter(i => cfg.kds[i].materials.length > 0 && kdRanges[i].max > 0)
+        .map(i => `${cfg.kds[i].label}: ${kdRanges[i].min}–${kdRanges[i].max}`)
+        .join(' | ');
       if (sumBar) {
         sumBar.innerHTML = `
           <span style="background:#f1f5f9; padding:6px 12px; border-radius:8px; font-weight:600;">Total Siswa: ${rows.length}</span>
           <span style="background:#eff6ff; color:#1d4ed8; padding:6px 12px; border-radius:8px; font-weight:600;">Rata-rata: ${avgSblm} &rarr; ${avgAll}</span>
           <span style="background:#ecfdf5; color:#047857; padding:6px 12px; border-radius:8px; font-weight:600;">Tuntas (&ge; ${cfg.kkm}): ${tuntasSblm} &rarr; ${tuntasCount}</span>
           <span style="background:#fef2f2; color:#b91c1c; padding:6px 12px; border-radius:8px; font-weight:600;">Belum Tuntas: ${rows.length - tuntasCount}</span>
-          ${cfg.markupMode === 'proportional' && maxAktual > 0 ? `<span style="background:#f8fafc; color:#475569; padding:6px 12px; border-radius:8px;">Rentang Aktual (&gt;0): ${minAktual} – ${maxAktual}</span>` : ''}
+          ${rangeLabels ? `<span style="background:#f8fafc; color:#475569; padding:6px 12px; border-radius:8px;">Rentang KD (&gt;0): ${rangeLabels}</span>` : ''}
         `;
       }
 
       const renderKdCells = (kdRes) => {
         if (!kdRes.hasSelected) {
-          return `<td style="text-align:center; color:#cbd5e1;">-</td><td style="text-align:center; color:#cbd5e1;">-</td><td style="text-align:center; color:#cbd5e1;">-</td>`;
+          return `<td style="text-align:center; color:#cbd5e1;">-</td><td style="text-align:center; color:#cbd5e1;">-</td><td style="text-align:center; color:#cbd5e1;">-</td><td style="text-align:center; color:#cbd5e1;">-</td>`;
         }
         if (!kdRes.hasScore) {
-          return `<td style="text-align:center; color:#94a3b8;" title="${kdRes.detailText}">0</td><td style="text-align:center; color:#94a3b8;">0</td><td style="text-align:center; font-weight:600; color:#94a3b8;">0</td>`;
+          return `<td style="text-align:center; color:#94a3b8;" title="${kdRes.detailText}">0</td><td style="text-align:center; color:#94a3b8;">0</td><td style="text-align:center; color:#94a3b8;">0</td><td style="text-align:center; font-weight:600; color:#94a3b8;">0</td>`;
         }
+        const kdDiff = Number((kdRes.avgAkhir - kdRes.avgSblmMarkup).toFixed(1));
+        const kdDiffTag = kdDiff > 0 ? `<div style="font-size:0.68rem; color:#16a34a; font-weight:600;">+${kdDiff}</div>` : '';
         return `
           <td style="text-align:center;" title="${kdRes.detailText}">${kdRes.avgMurni}</td>
           <td style="text-align:center; color:${kdRes.avgPot > 0 ? '#dc2626' : '#64748b'}; font-size:0.82rem;" title="${kdRes.detailText}">${kdRes.avgPot > 0 ? '-' + kdRes.avgPot : '0'}</td>
-          <td style="text-align:center; font-weight:700;" title="${kdRes.detailText}">${kdRes.avgAkhir}</td>
+          <td style="text-align:center; color:#64748b; font-size:0.82rem;" title="${kdRes.detailText}">${kdRes.avgSblmMarkup}</td>
+          <td style="text-align:center; font-weight:700; color:${kdRes.avgAkhir >= cfg.kkm ? '#047857' : '#b91c1c'};" title="${kdRes.detailText}">${kdRes.avgAkhir}${kdDiffTag}</td>
         `;
       };
 
@@ -9188,9 +9219,9 @@
 
       const aoa = [[
         "No", "Kelas", "NISN", "Nama Siswa",
-        `${kd1.label} Murni`, `${kd1.label} Pot (Poin)`, `${kd1.label} Akhir`,
-        `${kd2.label} Murni`, `${kd2.label} Pot (Poin)`, `${kd2.label} Akhir`,
-        `${kd3.label} Murni`, `${kd3.label} Pot (Poin)`, `${kd3.label} Akhir`,
+        `${kd1.label} Murni`, `${kd1.label} Pot (Poin)`, `${kd1.label} Sblm MU`, `${kd1.label} Akhir`,
+        `${kd2.label} Murni`, `${kd2.label} Pot (Poin)`, `${kd2.label} Sblm MU`, `${kd2.label} Akhir`,
+        `${kd3.label} Murni`, `${kd3.label} Pot (Poin)`, `${kd3.label} Sblm MU`, `${kd3.label} Akhir`,
         "Nilai Sebelum Mark-up", "Nilai Akhir (Mark-up)", "Status KKM"
       ]];
 
@@ -9203,12 +9234,15 @@
           r.nama,
           kdVal(r.kdResults[0], 'avgMurni'),
           kdVal(r.kdResults[0], 'avgPot'),
+          kdVal(r.kdResults[0], 'avgSblmMarkup'),
           kdVal(r.kdResults[0], 'avgAkhir'),
           kdVal(r.kdResults[1], 'avgMurni'),
           kdVal(r.kdResults[1], 'avgPot'),
+          kdVal(r.kdResults[1], 'avgSblmMarkup'),
           kdVal(r.kdResults[1], 'avgAkhir'),
           kdVal(r.kdResults[2], 'avgMurni'),
           kdVal(r.kdResults[2], 'avgPot'),
+          kdVal(r.kdResults[2], 'avgSblmMarkup'),
           kdVal(r.kdResults[2], 'avgAkhir'),
           r.nilaiSebelumMarkup,
           r.nilaiAkhir,
@@ -9220,9 +9254,9 @@
       const ws = XLSX.utils.aoa_to_sheet(aoa);
       ws['!cols'] = [
         { wch: 5 }, { wch: 13 }, { wch: 14 }, { wch: 28 },
-        { wch: 12 }, { wch: 14 }, { wch: 12 },
-        { wch: 12 }, { wch: 14 }, { wch: 12 },
-        { wch: 12 }, { wch: 14 }, { wch: 12 },
+        { wch: 11 }, { wch: 13 }, { wch: 13 }, { wch: 11 },
+        { wch: 11 }, { wch: 13 }, { wch: 13 }, { wch: 11 },
+        { wch: 11 }, { wch: 13 }, { wch: 13 }, { wch: 11 },
         { wch: 20 }, { wch: 20 }, { wch: 14 }
       ];
       XLSX.utils.book_append_sheet(wb, ws, `Kalkulator Tingkat ${cfg.tingkat}`);
