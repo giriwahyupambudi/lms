@@ -9219,10 +9219,11 @@
 
       const aoa = [[
         "No", "Kelas", "NISN", "Nama Siswa",
-        `${kd1.label} Murni`, `${kd1.label} Pot (Poin)`, `${kd1.label} Sblm MU`, `${kd1.label} Akhir`,
-        `${kd2.label} Murni`, `${kd2.label} Pot (Poin)`, `${kd2.label} Sblm MU`, `${kd2.label} Akhir`,
-        `${kd3.label} Murni`, `${kd3.label} Pot (Poin)`, `${kd3.label} Sblm MU`, `${kd3.label} Akhir`,
-        "Nilai Sebelum Mark-up", "Nilai Akhir (Mark-up)", "Status KKM"
+        `${kd1.label} Akhir`, `${kd2.label} Akhir`, `${kd3.label} Akhir`,
+        "Nilai Akhir (Mark-up)", "Status KKM", "Nilai Sebelum Mark-up",
+        `${kd1.label} Murni`, `${kd1.label} Pot (Poin)`, `${kd1.label} Sblm MU`,
+        `${kd2.label} Murni`, `${kd2.label} Pot (Poin)`, `${kd2.label} Sblm MU`,
+        `${kd3.label} Murni`, `${kd3.label} Pot (Poin)`, `${kd3.label} Sblm MU`
       ]];
 
       rows.forEach((r, idx) => {
@@ -9232,21 +9233,21 @@
           r.kelas,
           r.nisn,
           r.nama,
+          kdVal(r.kdResults[0], 'avgAkhir'),
+          kdVal(r.kdResults[1], 'avgAkhir'),
+          kdVal(r.kdResults[2], 'avgAkhir'),
+          r.nilaiAkhir,
+          r.tuntas ? "Tuntas" : "Belum Tuntas",
+          r.nilaiSebelumMarkup,
           kdVal(r.kdResults[0], 'avgMurni'),
           kdVal(r.kdResults[0], 'avgPot'),
           kdVal(r.kdResults[0], 'avgSblmMarkup'),
-          kdVal(r.kdResults[0], 'avgAkhir'),
           kdVal(r.kdResults[1], 'avgMurni'),
           kdVal(r.kdResults[1], 'avgPot'),
           kdVal(r.kdResults[1], 'avgSblmMarkup'),
-          kdVal(r.kdResults[1], 'avgAkhir'),
           kdVal(r.kdResults[2], 'avgMurni'),
           kdVal(r.kdResults[2], 'avgPot'),
-          kdVal(r.kdResults[2], 'avgSblmMarkup'),
-          kdVal(r.kdResults[2], 'avgAkhir'),
-          r.nilaiSebelumMarkup,
-          r.nilaiAkhir,
-          r.tuntas ? "Tuntas" : "Belum Tuntas"
+          kdVal(r.kdResults[2], 'avgSblmMarkup')
         ]);
       });
 
@@ -9254,10 +9255,11 @@
       const ws = XLSX.utils.aoa_to_sheet(aoa);
       ws['!cols'] = [
         { wch: 5 }, { wch: 13 }, { wch: 14 }, { wch: 28 },
-        { wch: 11 }, { wch: 13 }, { wch: 13 }, { wch: 11 },
-        { wch: 11 }, { wch: 13 }, { wch: 13 }, { wch: 11 },
-        { wch: 11 }, { wch: 13 }, { wch: 13 }, { wch: 11 },
-        { wch: 20 }, { wch: 20 }, { wch: 14 }
+        { wch: 12 }, { wch: 12 }, { wch: 12 },
+        { wch: 20 }, { wch: 14 }, { wch: 20 },
+        { wch: 11 }, { wch: 13 }, { wch: 13 },
+        { wch: 11 }, { wch: 13 }, { wch: 13 },
+        { wch: 11 }, { wch: 13 }, { wch: 13 }
       ];
       XLSX.utils.book_append_sheet(wb, ws, `Kalkulator Tingkat ${cfg.tingkat}`);
 
