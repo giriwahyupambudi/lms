@@ -8267,6 +8267,37 @@
         return;
       }
 
+      // Jika dataAbsen belum termuat (mis. timeout saat load awal atau baru buka halaman), ambil langsung dari server
+      if (!Array.isArray(dataAbsen) || dataAbsen.length === 0) {
+        try {
+          if (typeof showOverlay === 'function') showOverlay("Mengambil data absensi dari server...", 30000);
+          const resA = await Promise.race([
+            fetch(`${API_URL}?sheet=absen&_t=${Date.now()}`),
+            new Promise((_, reject) => setTimeout(() => reject(new Error("Timeout")), 30000))
+          ]);
+          let rawA = await resA.json();
+          if (Array.isArray(rawA) && rawA.length > 0) {
+            dataAbsen = rawA;
+            if (!IS_SUPER_ADMIN && MY_KELAS.length > 0) {
+              const normTmp = (s) => (s || "").toString().toLowerCase().replace(/[^a-z0-9]/g, '').trim();
+              dataAbsen = dataAbsen.filter(a => {
+                let kelas = (getVal(a, ['kelas', 'tingkat', 'rombel']) || "").toString().trim();
+                return MY_KELAS.some(mk => normTmp(mk) === normTmp(kelas) || normTmp(kelas).includes(normTmp(mk)));
+              });
+            }
+          }
+        } catch (errA) {
+          console.error("Gagal mengambil data absen:", errA);
+        } finally {
+          if (typeof hideOverlay === 'function') hideOverlay();
+        }
+      }
+
+      if (!Array.isArray(dataAbsen) || dataAbsen.length === 0) {
+        alert("Data absensi masih kosong atau gagal dimuat dari server. Silakan tunggu sebentar lalu coba lagi.");
+        return;
+      }
+
       const norm = (s) => (s || "").toString().toLowerCase().replace(/[^a-z0-9]/g, '').trim();
       const roundPct = (num, den) => den > 0 ? Number(((num / den) * 100).toFixed(1)) : 0;
 
@@ -8276,12 +8307,15 @@
       const allMonthsSet = new Set();
       const absenByClass = new Map(); // kelasNorm -> array of { tgl, monthKey, nisnNorm, namaNorm, status }
 
-      (dataAbsen || []).forEach(a => {
-        const kelasRaw = (getVal(a, ['kelas']) || "").toString().trim();
+      dataAbsen.forEach(a => {
+        const kelasRaw = (getVal(a, ['kelas', 'tingkat', 'rombel']) || "").toString().trim();
         const kelasNorm = norm(kelasRaw);
         if (!kelasNorm) return;
 
-        const tgl = getAbsenEffectiveDate(a);
+        let tgl = getAbsenEffectiveDate(a);
+        if (!tgl || !/^\d{4}-\d{2}-\d{2}/.test(tgl)) {
+          tgl = parseTanggalOnly(getVal(a, ['tanggal']));
+        }
         if (!tgl || !/^\d{4}-\d{2}-\d{2}/.test(tgl)) return;
         const dateKey = tgl.slice(0, 10);
         const monthKey = dateKey.slice(0, 7);
